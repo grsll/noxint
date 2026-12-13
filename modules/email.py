@@ -5,7 +5,7 @@ import shutil
 import subprocess
 
 from ..core.util import now_iso
-from . import email_accounts
+from . import email_accounts, probe
 
 
 def _dig(name, rtype):
@@ -141,7 +141,8 @@ def links(email):
     ]
 
 
-def run(engine, email, use_providers=True, include_links=True):
+def run(engine, email, use_providers=True, include_links=True, deep=True,
+        probe_all=False, reverify=False):
     email = email.strip()
     domain = email.split("@")[-1] if "@" in email else ""
     result = {
@@ -163,5 +164,16 @@ def run(engine, email, use_providers=True, include_links=True):
         result["sections"]["emailrep"] = emailrep(engine, email)
         result["sections"]["hibp"] = hibp(engine, email)
         result["sections"]["github_commits"] = github_commits(engine, email)
-        result["sections"]["accounts"] = email_accounts.run(engine, email)
+        custom = email_accounts.run(engine, email)
+        if deep:
+            rows, summary = probe.run(email, only_verified=not probe_all, reverify=reverify)
+            result["info"]["probe"] = summary
+            custom_names = {c["site"].lower() for c in custom}
+            rows = [r for r in rows if r["site"].lower() not in custom_names]
+            rows_all = custom + rows
+            rows_all.sort(key=lambda r: (r.get("exists") is not True,
+                                         r.get("exists") is not False, r["site"]))
+            result["sections"]["accounts"] = rows_all
+        else:
+            result["sections"]["accounts"] = custom
     return result

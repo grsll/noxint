@@ -10,6 +10,7 @@ noxint phone +6281234567890
 noxint email someone@example.com
 noxint ip 8.8.8.8
 noxint name "Joko Widodo"
+noxint photo /path/foto.jpg       # EXIF + GPS + reverse image
 noxint sites
 ```
 
@@ -115,14 +116,28 @@ was unavailable. No fake results, no implied findings.
 Links: WhatsApp, Telegram, Truecaller, GetContact, Sync.me, SpyDialer, OLX,
 Tokopedia, Shopee, Facebook people, Google/Bing dork.
 
+### `photo <file|url>`
+- EXIF (Pillow / exiftool): kamera, model, software, tanggal, artist, GPS
+- GPS → desimal + **reverse geocode (Nominatim)** → desa/kelurahan, kota, kecamatan, provinsi
+- file lokal → upload ke catbox (otomatis, `--no-upload` untuk matikan)
+- reverse image: agregasi SerpAPI (`engine=google_reverse_image`, perlu `SERPAPI_KEY`)
+  + link langsung Google Lens / Yandex / TinEye / Bing / Baidu / SauceNAO
+- link GPS: Google Maps + OSM
+
 ### `email <address>`
 - Gravatar existence
 - emailrep.io (free tier)
 - HIBP breaches (`HIBP_API_KEY`)
 - GitHub commit author search
 - DNS: MX, SPF, DMARC, mail provider
-- Account existence: Spotify (verified), X/Twitter (verified), Adobe, Firefox Accounts,
-  WordPress.com, Pinterest, Duolingo (best-effort, raw evidence shown)
+- Account existence — **deep probe**: 122 endpoint dari paket `holehe` (async httpx)
+  + 8 endpoint kustom (Spotify, X, Adobe, dll). Auto-verifier: tiap endpoint dites
+  pakai email random (`nx<18char>@gmail.com`) — endpoint yang balik `exists=True`
+  / error / rate-limit → ditandai **unverified** dan dilewati sampai re-verify
+  (TTL 7 hari untuk yang lolos, 6 jam untuk yang gagal).
+  Cache: `.workdir/cache/probe_verify.json`
+  Flag: `--no-probe` · `--probe-all` (sertakan unverified) · `--reverify` (paksa)
+  Hasil diurutkan: exists=True dulu.
 - Links: DeHashed, LeakCheck, IntelX, HIBP, Hunter, Have I Been Sold
 
 ### `ip <ip|domain>`

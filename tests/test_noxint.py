@@ -10,6 +10,7 @@ sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspa
 from noxint.core import cache, config, report, search  # noqa: E402
 from noxint.modules import email as email_mod  # noqa: E402
 from noxint.modules import email_accounts  # noqa: E402
+from noxint.modules import photo, probe  # noqa: E402
 from noxint.modules import name as name_mod  # noqa: E402
 from noxint.modules import phone as phone_mod  # noqa: E402
 from noxint.modules import username as user_mod  # noqa: E402
@@ -228,6 +229,64 @@ class PhonePrefixTests(unittest.TestCase):
 
     def test_non_indonesian(self):
         self.assertEqual(phone_mod.operator_from_prefix("+15551234567"), "")
+
+
+class PhotoTests(unittest.TestCase):
+    def test_exif_and_gps(self):
+        from PIL import Image
+        from PIL.ExifTags import Base as ExifBase
+        img = Image.new("RGB", (10, 10), (1, 2, 3))
+        exif = img.getexif()
+        exif[ExifBase.Make] = "AcmeCam"
+        exif[ExifBase.DateTime] = "2024:05:01 10:30:00"
+        gps = exif.get_ifd(0x8825)
+        gps.update({1: "S", 2: (6.0, 12.0, 0.0), 3: "E", 4: (106.0, 48.0, 0.0)})
+        import io
+        buf = io.BytesIO()
+        img.save(buf, format="JPEG", exif=exif.tobytes())
+        out = photo.extract(buf.getvalue())
+        self.assertEqual(out.get("Make"), "AcmeCam")
+        self.assertAlmostEqual(out["GPSLatitude"], -6.2, places=3)
+        self.assertAlmostEqual(out["GPSLongitude"], 106.8, places=3)
+
+    def test_links(self):
+        links = photo.links_for("https://example.com/a.jpg")
+        names = {l["name"] for l in links}
+        self.assertIn("Google Lens", names)
+        self.assertIn("TinEye", names)
+        self.assertIn("Yandex Images", names)
+
+    def test_no_gps(self):
+        from PIL import Image
+        import io
+        buf = io.BytesIO()
+        Image.new("RGB", (5, 5)).save(buf, format="JPEG")
+        out = photo.extract(buf.getvalue())
+        self.assertNotIn("GPSLatitude", out)
+
+
+class ProbeTests(unittest.TestCase):
+    def test_registry_size(self):
+        self.assertGreaterEqual(len(probe.registry()), 100)
+
+    def test_verify_marks_broken(self):
+        fake = [{"name": "good", "exists": False, "rateLimit": False},
+                {"name": "bad", "exists": True, "rateLimit": False},
+                {"name": "rl", "exists": False, "rateLimit": True},
+                {"name": "dead", "exists": False, "rateLimit": False}]
+        fake = [f for f in fake if f["name"] != "dead"]  # dead never appended
+        with mock.patch.object(probe, "registry") as reg, \
+             mock.patch.object(probe, "_arun", return_value=fake), \
+             mock.patch.object(probe, "VERIFY_FILE", "/tmp/opencode/jejak_probe.json"):
+            if os.path.exists(probe.VERIFY_FILE):
+                os.remove(probe.VERIFY_FILE)
+            reg.return_value = [{"name": n, "cat": "t", "fn": None}
+                                for n in ("good", "bad", "rl", "dead")]
+            v = probe.verify(force=True)
+        self.assertTrue(v["good"]["verified"])
+        self.assertFalse(v["bad"]["verified"])
+        self.assertFalse(v["rl"]["verified"])
+        self.assertFalse(v["dead"]["verified"])
 
 
 class ReportTests(unittest.TestCase):

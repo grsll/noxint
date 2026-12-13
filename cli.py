@@ -17,6 +17,7 @@ from .core.util import ensure_dirs, load_sites
 from .modules import email as email_mod
 from .modules import ip as ip_mod
 from .modules import name as name_mod
+from .modules import photo as photo_mod
 from .modules import phone as phone_mod
 from .modules import username as username_mod
 
@@ -176,7 +177,10 @@ def cmd_email(args):
     with console.status("enriching email..."):
         result = email_mod.run(engine, args.email,
                                use_providers=not args.no_providers,
-                               include_links=not args.no_links)
+                               include_links=not args.no_links,
+                               deep=not args.no_probe,
+                               probe_all=args.probe_all,
+                               reverify=args.reverify)
     t = Table(title=f"email: {args.email}", title_style="bold cyan")
     t.add_column("Field", style="dim"); t.add_column("Value")
     for k, v in result["info"].items():
@@ -312,6 +316,60 @@ def cmd_session(args):
     return subprocess.run([sys.executable, script, "--login", "+" + number]).returncode
 
 
+def cmd_photo(args):
+    engine = _engine(args)
+    with console.status("reading image..."):
+        result = photo_mod.run(engine, args.target, do_upload=not args.no_upload)
+
+    t = Table(title=f"photo: {args.target}", title_style="bold cyan")
+    t.add_column("Field", style="dim"); t.add_column("Value")
+    for k, v in result["info"].items():
+        if isinstance(v, (dict, list)):
+            v = json.dumps(v, ensure_ascii=False)
+        t.add_row(k, str(v))
+    console.print(t)
+
+    exif = result["sections"].get("exif") or {}
+    if exif:
+        et = Table(title="exif", title_style="bold magenta")
+        et.add_column("Tag", style="dim"); et.add_column("Value")
+        for k, v in exif.items():
+            et.add_row(str(k), str(v))
+        console.print(et)
+
+    geo = result["sections"].get("gps")
+    if isinstance(geo, dict):
+        gt = Table(title="gps reverse geocode", title_style="bold green")
+        gt.add_column("Field", style="dim"); gt.add_column("Value")
+        for k, v in geo.items():
+            gt.add_row(str(k), str(v))
+        console.print(gt)
+
+    matches = result["sections"].get("reverse_matches")
+    if matches:
+        mt = Table(title=f"reverse matches ({len(matches)})", title_style="bold magenta", show_lines=True)
+        mt.add_column("#", width=3, style="dim")
+        mt.add_column("Title"); mt.add_column("Source", style="dim"); mt.add_column("URL", style="dim")
+        for i, m in enumerate(matches, 1):
+            mt.add_row(str(i), (m.get("title") or "")[:80], m.get("source", ""), m.get("url", ""))
+        console.print(mt)
+
+    for sec in ("reverse_results",):
+        data = result["sections"].get(sec)
+        if isinstance(data, dict) and (data.get("skipped") or data.get("error")):
+            console.print(f"[yellow]{sec}: {data.get('skipped') or data.get('error')}[/yellow]")
+
+    if result["links"]:
+        lt = Table(title="reverse image links", title_style="bold yellow")
+        lt.add_column("Engine"); lt.add_column("URL", style="dim")
+        for l in result["links"]:
+            lt.add_row(l["name"], l["url"])
+        console.print(lt)
+
+    paths = _finish(result, args, "photo")
+    _print_paths(paths)
+
+
 def cmd_config(args):
     if args.set:
         for pair in args.set:
@@ -382,7 +440,7 @@ def _common_opts(parser, suppress_defaults=False):
 
 def build_parser():
     p = argparse.ArgumentParser(prog="noxint", description="noxint — recon toolkit")
-    p.add_argument("-V", "--version", action="version", version="noxint 1.0.0")
+    p.add_argument("-V", "--version", action="version", version="noxint 1.1.0")
     _common_opts(p)
 
     common = argparse.ArgumentParser(add_help=False)
@@ -411,6 +469,9 @@ def build_parser():
     em.add_argument("email")
     em.add_argument("--no-providers", action="store_true")
     em.add_argument("--no-links", action="store_true")
+    em.add_argument("--no-probe", action="store_true", help="skip deep account probe (holehe)")
+    em.add_argument("--probe-all", action="store_true", help="include unverified endpoints")
+    em.add_argument("--reverify", action="store_true", help="force fresh verification run")
     em.set_defaults(func=cmd_email)
 
     ip = sub.add_parser("ip", parents=[common], help="ip / domain intelligence")
@@ -428,6 +489,11 @@ def build_parser():
 
     st = sub.add_parser("sites", parents=[common], help="list username site database")
     st.set_defaults(func=cmd_sites)
+
+    pt = sub.add_parser("photo", parents=[common], help="EXIF + reverse image search")
+    pt.add_argument("target", help="image path or URL")
+    pt.add_argument("--no-upload", action="store_true", help="do not upload local file")
+    pt.set_defaults(func=cmd_photo)
 
     se = sub.add_parser("session", help="link WhatsApp/Telegram session for live phone checks")
     se.add_argument("kind", choices=["wa", "tg"])
