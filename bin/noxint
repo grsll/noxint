@@ -1,0 +1,5 @@
+#!/usr/bin/env bash
+PKG="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
+PY="$PKG/.venv/bin/python"
+[ -x "$PY" ] || PY="$(command -v python3)"
+PYTHONPATH="$(dirname "$PKG")" exec "$PY" -m noxint "$@"

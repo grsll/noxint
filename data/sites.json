@@ -1,0 +1,881 @@
+{
+  "auto": [
+    {
+      "name": "GitHub",
+      "url": "https://api.github.com/users/{u}",
+      "type": "status",
+      "cat": "dev",
+      "absent_status": [
+        404
+      ]
+    },
+    {
+      "name": "GitHub Gist",
+      "url": "https://gist.github.com/{u}",
+      "type": "status",
+      "cat": "dev"
+    },
+    {
+      "name": "GitLab",
+      "url": "https://gitlab.com/{u}",
+      "type": "status",
+      "cat": "dev",
+      "verify": "body"
+    },
+    {
+      "name": "Bitbucket",
+      "url": "https://bitbucket.org/{u}/",
+      "type": "status",
+      "cat": "dev",
+      "verify": "body"
+    },
+    {
+      "name": "Codeberg",
+      "url": "https://codeberg.org/{u}",
+      "type": "status",
+      "cat": "dev",
+      "verify": "body"
+    },
+    {
+      "name": "Docker Hub",
+      "url": "https://hub.docker.com/v2/users/{u}/",
+      "type": "status",
+      "cat": "dev",
+      "verify": "body"
+    },
+    {
+      "name": "npm",
+      "url": "https://registry.npmjs.org/-/user/org.couchdb.user:{u}",
+      "type": "status",
+      "cat": "dev"
+    },
+    {
+      "name": "PyPI",
+      "url": "https://pypi.org/user/{u}/",
+      "type": "status",
+      "cat": "dev"
+    },
+    {
+      "name": "crates.io",
+      "url": "https://crates.io/api/v1/users/{u}",
+      "type": "status",
+      "cat": "dev"
+    },
+    {
+      "name": "RubyGems",
+      "url": "https://rubygems.org/api/v1/users/{u}.json",
+      "type": "status",
+      "cat": "dev"
+    },
+    {
+      "name": "Dev.to",
+      "url": "https://dev.to/api/users/by_username?url={u}",
+      "type": "status",
+      "cat": "dev",
+      "verify": "body",
+      "absent_status": [
+        404
+      ]
+    },
+    {
+      "name": "Keybase",
+      "url": "https://keybase.io/{u}",
+      "type": "status",
+      "cat": "identity",
+      "verify": "body"
+    },
+    {
+      "name": "Kaggle",
+      "url": "https://www.kaggle.com/{u}",
+      "type": "status",
+      "cat": "dev",
+      "verify": "body"
+    },
+    {
+      "name": "HackerRank",
+      "url": "https://www.hackerrank.com/rest/hackers/{u}/profile",
+      "type": "status",
+      "cat": "dev",
+      "verify": "body"
+    },
+    {
+      "name": "Codewars",
+      "url": "https://www.codewars.com/users/{u}",
+      "type": "status",
+      "cat": "dev",
+      "verify": "body"
+    },
+    {
+      "name": "Replit",
+      "url": "https://replit.com/@{u}",
+      "type": "status",
+      "cat": "dev",
+      "verify": "body"
+    },
+    {
+      "name": "HackerNews",
+      "url": "https://news.ycombinator.com/user?id={u}",
+      "type": "marker",
+      "absent_markers": [
+        "No such user."
+      ],
+      "cat": "dev"
+    },
+    {
+      "name": "Pastebin",
+      "url": "https://pastebin.com/u/{u}",
+      "type": "status",
+      "cat": "dev",
+      "verify": "body"
+    },
+    {
+      "name": "Bluesky",
+      "url": "https://public.api.bsky.app/xrpc/com.atproto.identity.resolveHandle?handle={u}.bsky.app",
+      "type": "json",
+      "path": "did",
+      "absent_status": [
+        400,
+        404
+      ],
+      "cat": "social",
+      "verify": "body"
+    },
+    {
+      "name": "Reddit",
+      "url": "https://www.reddit.com/user/{u}/about.json",
+      "type": "status",
+      "absent_status": [
+        404,
+        403
+      ],
+      "cat": "social",
+      "verify": "body"
+    },
+    {
+      "name": "YouTube",
+      "url": "https://www.youtube.com/@{u}",
+      "type": "status",
+      "cat": "social",
+      "verify": "body"
+    },
+    {
+      "name": "Mastodon",
+      "url": "https://mastodon.social/api/v1/accounts/lookup?acct={u}",
+      "type": "status",
+      "cat": "social",
+      "verify": "body",
+      "absent_status": [
+        404
+      ]
+    },
+    {
+      "name": "Tumblr",
+      "url": "https://{u}.tumblr.com",
+      "type": "status",
+      "cat": "social",
+      "verify": "body"
+    },
+    {
+      "name": "Medium",
+      "url": "https://medium.com/feed/@{u}",
+      "type": "status",
+      "cat": "writing",
+      "verify": "body",
+      "absent_status": [
+        404
+      ]
+    },
+    {
+      "name": "Pinterest",
+      "url": "https://www.pinterest.com/{u}/",
+      "type": "marker",
+      "cat": "social",
+      "absent_markers": [
+        "user not found"
+      ]
+    },
+    {
+      "name": "Flickr",
+      "url": "https://www.flickr.com/people/{u}/",
+      "type": "marker",
+      "absent_markers": [
+        "page not found",
+        "doesn't exist"
+      ],
+      "cat": "photo",
+      "verify": "body"
+    },
+    {
+      "name": "SoundCloud",
+      "url": "https://soundcloud.com/{u}",
+      "type": "status",
+      "cat": "music",
+      "verify": "body"
+    },
+    {
+      "name": "Vimeo",
+      "url": "https://vimeo.com/{u}",
+      "type": "status",
+      "cat": "video",
+      "verify": "body"
+    },
+    {
+      "name": "Behance",
+      "url": "https://www.behance.net/{u}",
+      "type": "status",
+      "cat": "design",
+      "verify": "body"
+    },
+    {
+      "name": "Dribbble",
+      "url": "https://dribbble.com/{u}",
+      "type": "status",
+      "cat": "design",
+      "verify": "body"
+    },
+    {
+      "name": "DeviantArt",
+      "url": "https://www.deviantart.com/{u}",
+      "type": "status",
+      "cat": "art",
+      "verify": "body"
+    },
+    {
+      "name": "ArtStation",
+      "url": "https://www.artstation.com/{u}",
+      "type": "status",
+      "cat": "art",
+      "verify": "body"
+    },
+    {
+      "name": "9GAG",
+      "url": "https://9gag.com/u/{u}",
+      "type": "status",
+      "cat": "social",
+      "verify": "body"
+    },
+    {
+      "name": "Goodreads",
+      "url": "https://www.goodreads.com/{u}",
+      "type": "status",
+      "cat": "books",
+      "verify": "body"
+    },
+    {
+      "name": "Letterboxd",
+      "url": "https://letterboxd.com/{u}/",
+      "type": "status",
+      "cat": "film",
+      "verify": "body"
+    },
+    {
+      "name": "Chess.com",
+      "url": "https://www.chess.com/member/{u}",
+      "type": "status",
+      "cat": "gaming",
+      "verify": "body"
+    },
+    {
+      "name": "Roblox",
+      "url": "https://users.roblox.com/v1/usernames/users",
+      "type": "json-post",
+      "json": {
+        "usernames": [
+          "{u}"
+        ],
+        "excludeBannedUsers": false
+      },
+      "path": "data",
+      "cat": "gaming",
+      "verify": "body"
+    },
+    {
+      "name": "Steam",
+      "url": "https://steamcommunity.com/id/{u}",
+      "type": "marker",
+      "absent_markers": [
+        "the specified profile could not be found"
+      ],
+      "cat": "gaming",
+      "verify": "body"
+    },
+    {
+      "name": "PSNProfiles",
+      "url": "https://psnprofiles.com/{u}",
+      "type": "status",
+      "cat": "gaming"
+    },
+    {
+      "name": "XboxGamertag",
+      "url": "https://xboxgamertag.com/search/{u}",
+      "type": "status",
+      "cat": "gaming"
+    },
+    {
+      "name": "Fiverr",
+      "url": "https://www.fiverr.com/{u}",
+      "type": "status",
+      "cat": "market",
+      "verify": "body"
+    },
+    {
+      "name": "Upwork",
+      "url": "https://www.upwork.com/freelancers/{u}",
+      "type": "status",
+      "cat": "market",
+      "verify": "body"
+    },
+    {
+      "name": "Patreon",
+      "url": "https://www.patreon.com/{u}",
+      "type": "status",
+      "cat": "funding",
+      "verify": "body"
+    },
+    {
+      "name": "Ko-fi",
+      "url": "https://ko-fi.com/{u}",
+      "type": "status",
+      "cat": "funding",
+      "verify": "body"
+    },
+    {
+      "name": "BuyMeACoffee",
+      "url": "https://www.buymeacoffee.com/{u}",
+      "type": "status",
+      "cat": "funding",
+      "verify": "body"
+    },
+    {
+      "name": "ProductHunt",
+      "url": "https://www.producthunt.com/@{u}",
+      "type": "status",
+      "cat": "market",
+      "verify": "body"
+    },
+    {
+      "name": "SlideShare",
+      "url": "https://www.slideshare.net/{u}",
+      "type": "status",
+      "cat": "writing",
+      "verify": "body"
+    },
+    {
+      "name": "About.me",
+      "url": "https://about.me/{u}",
+      "type": "status",
+      "cat": "identity",
+      "verify": "body"
+    },
+    {
+      "name": "Linktree",
+      "url": "https://linktr.ee/{u}",
+      "type": "status",
+      "cat": "identity",
+      "verify": "body"
+    },
+    {
+      "name": "Trello",
+      "url": "https://trello.com/1/members/{u}",
+      "type": "status",
+      "cat": "productivity",
+      "verify": "body",
+      "absent_status": [
+        404
+      ]
+    },
+    {
+      "name": "WordPress.com",
+      "url": "https://public-api.wordpress.com/rest/v1.1/sites/{u}.wordpress.com",
+      "type": "json",
+      "cat": "writing",
+      "verify": "body",
+      "path": "ID"
+    },
+    {
+      "name": "FurAffinity",
+      "url": "https://www.furaffinity.net/user/{u}/",
+      "type": "status",
+      "cat": "art",
+      "verify": "body"
+    },
+    {
+      "name": "Newgrounds",
+      "url": "https://{u}.newgrounds.com",
+      "type": "status",
+      "cat": "art",
+      "verify": "body"
+    },
+    {
+      "name": "Duolingo",
+      "url": "https://www.duolingo.com/2017-06-30/users?username={u}",
+      "type": "json",
+      "absent_markers": [
+        "we couldn't find that page",
+        "could not find"
+      ],
+      "cat": "learning",
+      "verify": "body",
+      "path": "users.0.id"
+    },
+    {
+      "name": "Codeforces",
+      "url": "https://codeforces.com/api/user.info?handles={u}",
+      "type": "status",
+      "absent_markers": [
+        "user with nickname",
+        "not found"
+      ],
+      "cat": "dev",
+      "verify": "body",
+      "absent_status": [
+        400
+      ]
+    },
+    {
+      "name": "HackerOne",
+      "url": "https://hackerone.com/{u}",
+      "type": "status",
+      "cat": "security"
+    },
+    {
+      "name": "Bugcrowd",
+      "url": "https://bugcrowd.com/{u}",
+      "type": "status",
+      "cat": "security"
+    },
+    {
+      "name": "Exercism",
+      "url": "https://exercism.org/profiles/{u}",
+      "type": "status",
+      "cat": "dev"
+    },
+    {
+      "name": "CodeSignal",
+      "url": "https://codesignal.com/@/{u}",
+      "type": "status",
+      "cat": "dev"
+    },
+    {
+      "name": "Codepen",
+      "url": "https://codepen.io/{u}",
+      "type": "status",
+      "cat": "dev"
+    },
+    {
+      "name": "JSFiddle",
+      "url": "https://jsfiddle.net/user/{u}/",
+      "type": "status",
+      "cat": "dev"
+    },
+    {
+      "name": "Hugging Face",
+      "url": "https://huggingface.co/{u}",
+      "type": "status",
+      "cat": "dev"
+    },
+    {
+      "name": "Hashnode",
+      "url": "https://hashnode.com/@{u}",
+      "type": "marker",
+      "cat": "dev",
+      "absent_markers": [
+        "user not found"
+      ]
+    },
+    {
+      "name": "SourceForge",
+      "url": "https://sourceforge.net/u/{u}/profile",
+      "type": "status",
+      "cat": "dev"
+    },
+    {
+      "name": "Launchpad",
+      "url": "https://launchpad.net/~{u}",
+      "type": "status",
+      "cat": "dev"
+    },
+    {
+      "name": "Spotify",
+      "url": "https://open.spotify.com/embed/user/{u}",
+      "type": "status",
+      "cat": "music",
+      "absent_status": [
+        404
+      ]
+    },
+    {
+      "name": "Last.fm",
+      "url": "https://www.last.fm/user/{u}",
+      "type": "status",
+      "cat": "music",
+      "blocked_markers": [
+        "client challenge"
+      ]
+    },
+    {
+      "name": "Bandcamp",
+      "url": "https://bandcamp.com/{u}",
+      "type": "status",
+      "cat": "music"
+    },
+    {
+      "name": "Mixcloud",
+      "url": "https://www.mixcloud.com/{u}/",
+      "type": "marker",
+      "cat": "music",
+      "absent_markers": [
+        "<title>mixcloud - this is audio culture"
+      ]
+    },
+    {
+      "name": "Genius",
+      "url": "https://genius.com/{u}",
+      "type": "status",
+      "cat": "music"
+    },
+    {
+      "name": "Discogs",
+      "url": "https://www.discogs.com/user/{u}",
+      "type": "status",
+      "cat": "music"
+    },
+    {
+      "name": "RateYourMusic",
+      "url": "https://rateyourmusic.com/~{u}",
+      "type": "status",
+      "cat": "music"
+    },
+    {
+      "name": "Quora",
+      "url": "https://www.quora.com/profile/{u}",
+      "type": "status",
+      "cat": "social"
+    },
+    {
+      "name": "Strava",
+      "url": "https://www.strava.com/athletes/{u}",
+      "type": "status",
+      "cat": "fitness"
+    },
+    {
+      "name": "Untappd",
+      "url": "https://untappd.com/user/{u}",
+      "type": "status",
+      "cat": "social"
+    },
+    {
+      "name": "Trakt",
+      "url": "https://trakt.tv/users/{u}",
+      "type": "status",
+      "cat": "video"
+    },
+    {
+      "name": "MyAnimeList",
+      "url": "https://myanimelist.net/profile/{u}",
+      "type": "status",
+      "cat": "anime"
+    },
+    {
+      "name": "Wattpad",
+      "url": "https://www.wattpad.com/user/{u}",
+      "type": "status",
+      "cat": "writing"
+    },
+    {
+      "name": "ArchiveOfOurOwn",
+      "url": "https://archiveofourown.org/users/{u}",
+      "type": "status",
+      "cat": "writing"
+    },
+    {
+      "name": "Substack",
+      "url": "https://{u}.substack.com",
+      "type": "status",
+      "cat": "writing"
+    },
+    {
+      "name": "Blogspot",
+      "url": "https://{u}.blogspot.com",
+      "type": "status",
+      "cat": "writing"
+    },
+    {
+      "name": "Ghost",
+      "url": "https://{u}.ghost.io",
+      "type": "status",
+      "cat": "writing"
+    },
+    {
+      "name": "Telegram channel",
+      "url": "https://t.me/{u}",
+      "type": "marker",
+      "cat": "messaging",
+      "required": [
+        "tgme_page_title"
+      ],
+      "absent_markers": [
+        "<meta property=\"og:title\" content=\"telegram: contact @"
+      ]
+    },
+    {
+      "name": "VK",
+      "url": "https://vk.com/{u}",
+      "type": "status",
+      "cat": "social"
+    },
+    {
+      "name": "OK.ru",
+      "url": "https://ok.ru/{u}",
+      "type": "status",
+      "cat": "social"
+    },
+    {
+      "name": "Kompasiana",
+      "url": "https://www.kompasiana.com/{u}",
+      "type": "status",
+      "cat": "social"
+    },
+    {
+      "name": "Detik Forum",
+      "url": "https://forum.detik.com/member.php?username={u}",
+      "type": "status",
+      "cat": "social"
+    },
+    {
+      "name": "Scratch",
+      "url": "https://scratch.mit.edu/users/{u}/",
+      "type": "status",
+      "cat": "dev"
+    },
+    {
+      "name": "Miro",
+      "url": "https://miro.com/app/board/u/{u}",
+      "type": "status",
+      "cat": "productivity"
+    },
+    {
+      "name": "Beacons",
+      "url": "https://beacons.ai/{u}",
+      "type": "status",
+      "cat": "identity"
+    },
+    {
+      "name": "Carrd",
+      "url": "https://{u}.carrd.co",
+      "type": "status",
+      "cat": "identity"
+    },
+    {
+      "name": "Gravatar",
+      "url": "https://gravatar.com/{u}",
+      "type": "status",
+      "cat": "identity"
+    },
+    {
+      "name": "Venmo",
+      "url": "https://venmo.com/u/{u}",
+      "type": "status",
+      "cat": "finance"
+    },
+    {
+      "name": "Cash App",
+      "url": "https://cash.app/${u}",
+      "type": "status",
+      "cat": "finance"
+    },
+    {
+      "name": "Etsy",
+      "url": "https://www.etsy.com/shop/{u}",
+      "type": "status",
+      "cat": "shop"
+    },
+    {
+      "name": "Depop",
+      "url": "https://www.depop.com/{u}",
+      "type": "status",
+      "cat": "shop"
+    },
+    {
+      "name": "Vinted",
+      "url": "https://www.vinted.com/member/{u}",
+      "type": "status",
+      "cat": "shop"
+    },
+    {
+      "name": "Tokopedia",
+      "url": "https://www.tokopedia.com/{u}",
+      "type": "status",
+      "cat": "shop"
+    },
+    {
+      "name": "Bukalapak",
+      "url": "https://www.bukalapak.com/u/{u}",
+      "type": "status",
+      "cat": "shop"
+    },
+    {
+      "name": "Twitter/X",
+      "url": "https://x.com/{u}",
+      "type": "status",
+      "cat": "social"
+    },
+    {
+      "name": "Snapchat",
+      "url": "https://www.snapchat.com/add/{u}",
+      "type": "status",
+      "cat": "social"
+    },
+    {
+      "name": "LeetCode",
+      "url": "https://leetcode.com/u/{u}/",
+      "type": "status",
+      "cat": "dev"
+    },
+    {
+      "name": "StackOverflow",
+      "url": "https://stackoverflow.com/users/{u}",
+      "type": "status",
+      "cat": "dev"
+    },
+    {
+      "name": "Lichess",
+      "url": "https://lichess.org/api/user/{u}",
+      "type": "status",
+      "absent_status": [
+        404
+      ],
+      "cat": "gaming"
+    },
+    {
+      "name": "itch.io",
+      "url": "https://itch.io/profile/{u}",
+      "type": "status",
+      "absent_status": [
+        404
+      ],
+      "cat": "gaming"
+    },
+    {
+      "name": "Wakatime",
+      "url": "https://wakatime.com/api/v1/users/{u}",
+      "type": "status",
+      "absent_status": [
+        404
+      ],
+      "cat": "dev"
+    }
+  ],
+  "manual": [
+    {
+      "name": "X / Twitter",
+      "url": "https://x.com/{u}",
+      "cat": "social"
+    },
+    {
+      "name": "Telegram",
+      "url": "https://t.me/{u}",
+      "cat": "messaging"
+    },
+    {
+      "name": "Linktree (alt)",
+      "url": "https://linktr.ee/{u}",
+      "cat": "identity"
+    },
+    {
+      "name": "GitHub commit search",
+      "url": "https://github.com/search?q={u}&type=commits",
+      "cat": "dev"
+    },
+    {
+      "name": "Google dork",
+      "url": "https://www.google.com/search?q=%22{u}%22+-site%3Ainstagram.com",
+      "cat": "search"
+    },
+    {
+      "name": "Bing dork",
+      "url": "https://www.bing.com/search?q=%22{u}%22",
+      "cat": "search"
+    },
+    {
+      "name": "DuckDuckGo dork",
+      "url": "https://duckduckgo.com/?q=%22{u}%22",
+      "cat": "search"
+    },
+    {
+      "name": "Twitch",
+      "url": "https://www.twitch.tv/{u}",
+      "cat": "social"
+    },
+    {
+      "name": "Imgur",
+      "url": "https://imgur.com/user/{u}",
+      "cat": "photo"
+    },
+    {
+      "name": "TikTok",
+      "url": "https://www.tiktok.com/@{u}",
+      "cat": "social"
+    },
+    {
+      "name": "AniList",
+      "url": "https://anilist.co/user/{u}",
+      "cat": "anime"
+    },
+    {
+      "name": "Kaskus",
+      "url": "https://www.kaskus.co.id/@{u}",
+      "cat": "social"
+    },
+    {
+      "name": "Notion",
+      "url": "https://{u}.notion.site",
+      "cat": "productivity"
+    },
+    {
+      "name": "PayPal.me",
+      "url": "https://www.paypal.me/{u}",
+      "cat": "finance"
+    },
+    {
+      "name": "Shopee ID",
+      "url": "https://shopee.co.id/{u}",
+      "cat": "shop"
+    },
+    {
+      "name": "Facebook",
+      "url": "https://www.facebook.com/{u}",
+      "cat": "social"
+    },
+    {
+      "name": "Instagram",
+      "url": "https://www.instagram.com/{u}/",
+      "cat": "social"
+    },
+    {
+      "name": "Threads",
+      "url": "https://www.threads.net/@{u}",
+      "cat": "social"
+    },
+    {
+      "name": "Glitch",
+      "url": "https://glitch.com/@{u}",
+      "cat": "dev"
+    },
+    {
+      "name": "TryHackMe",
+      "url": "https://tryhackme.com/p/{u}",
+      "cat": "dev"
+    },
+    {
+      "name": "Observable",
+      "url": "https://observablehq.com/@{u}",
+      "cat": "dev"
+    },
+    {
+      "name": "eBay",
+      "url": "https://www.ebay.com/usr/{u}",
+      "cat": "shop"
+    }
+  ]
+}

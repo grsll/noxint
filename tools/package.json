@@ -1,0 +1,10 @@
+{
+  "name": "noxint-tools",
+  "private": true,
+  "version": "1.0.0",
+  "description": "Optional live probes for noxint (WhatsApp via Baileys)",
+  "dependencies": {
+    "@whiskeysockets/baileys": "^6.7.0",
+    "pino": "^9.0.0"
+  }
+}
