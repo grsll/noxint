@@ -2,9 +2,20 @@
 import base64
 import html
 import re
-from urllib.parse import quote_plus, urlparse
+from urllib.parse import parse_qs, quote_plus, unquote, urlparse
 
-BING = "https://www.bing.com/search?q={q}&count=30"
+BING = "https://www.bing.com/search?q={q}&count=30&mkt=en-US&setlang=en"
+DDG_LITE = "https://lite.duckduckgo.com/lite/?q={q}"
+
+
+def unwrap_ddg(url):
+    url = html.unescape(url)
+    if "uddg=" in url:
+        parsed = urlparse(url if url.startswith("http") else "https:" + url)
+        qs = parse_qs(parsed.query)
+        if "uddg" in qs and qs["uddg"]:
+            return qs["uddg"][0]
+    return url
 
 
 def unwrap_bing(url):
@@ -76,22 +87,54 @@ def _matches(results, host, username):
     return ""
 
 
+def ddg_lite(engine, query, count=30):
+    r = engine.get(DDG_LITE.format(q=quote_plus(query)))
+    if r is None:
+        return {"error": "request failed"}
+    if r.status_code != 200:
+        return {"error": f"http {r.status_code}"}
+    links = re.findall(
+        r'<a[^>]+href=["\']([^"\']*uddg=[^"\']+)["\'][^>]*>(.*?)</a>',
+        r.text, re.S
+    )
+    snippets = re.findall(
+        r'<td[^>]*class=["\'][^"\']*result-snippet[^"\']*["\'][^>]*>(.*?)</td>',
+        r.text, re.S
+    )
+    results = []
+    for idx, (href, title) in enumerate(links[:count]):
+        url = unwrap_ddg(href)
+        if not url.startswith("http"):
+            continue
+        sn = _clean(snippets[idx]) if idx < len(snippets) else ""
+        results.append({"title": _clean(title), "url": url, "snippet": sn})
+    return {"engine": "ddg_lite", "query": query, "results": results}
+
+
+def search(engine, query, count=20):
+    """Unified web search: SerpAPI (if keyed) -> DuckDuckGo Lite -> Bing."""
+    google = serpapi(engine, query, count=count)
+    if "results" in google and google["results"]:
+        return google
+    ddg = ddg_lite(engine, query, count=count)
+    if "results" in ddg and ddg["results"]:
+        return ddg
+    b = bing(engine, query, count=count)
+    if "results" in b and b["results"]:
+        return b
+    return ddg if "error" not in ddg else b
+
+
 def site_profile(engine, site_url, username):
-    """Ask Bing whether a profile URL exists on the given site.
+    """Ask search engines whether a profile URL exists on the given site.
 
     Returns (found, evidence_url) or (None, "") when the search itself fails.
     """
     host = urlparse(site_url).netloc.lower().replace("www.", "")
     if not host:
         return None, ""
-    google = serpapi(engine, f"site:{host} {username}", count=20)
-    if "results" in google:
-        hit = _matches(google["results"], host, username)
-        if hit:
-            return True, hit
-
-    data = bing(engine, f"site:{host} {username}", count=20)
-    if "error" in data:
+    data = search(engine, f"site:{host} {username}", count=20)
+    if "error" in data and not data.get("results"):
         return None, ""
-    hit = _matches(data["results"], host, username)
+    hit = _matches(data.get("results", []), host, username)
     return (True, hit) if hit else (False, "")

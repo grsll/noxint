@@ -1,16 +1,22 @@
 # noxint — recon toolkit
 
-OSINT CLI: username enumeration (106 situs otomatis + 22 manual), phone intelligence, email enrichment,
-IP/domain recon, name search. Console output (rich) + JSON/Markdown/HTML reports.
+OSINT CLI & TUI: username enumeration (106 situs otomatis + 22 manual, WhatsMyName/redirect-aware),
+phone intelligence (HLR + WA/TG probes + local `08...` web hits), email enrichment (Gravatar JSON + 122 holehe endpoints),
+IP/domain recon (DNS, RDAP, passive subdomains, TLS, takeover hints), Indonesian NIK parser, name search, case/batch/watch.
+Console output (rich) + Textual TUI + JSON/Markdown/HTML/Obsidian/CSV reports.
 
 ```bash
 noxint user torvalds
-noxint user alice --variants --search-fallback
+noxint user alice --variants --search-fallback --enrich
 noxint phone +6281234567890
 noxint email someone@example.com
 noxint ip 8.8.8.8
+noxint domain example.com
+noxint nik 3171010101900001
 noxint name "Joko Widodo"
 noxint photo /path/foto.jpg       # EXIF + GPS + reverse image
+noxint case 3171010101900001      # pivot & correlation graph
+noxint tui                        # interactive Textual TUI
 noxint sites
 ```
 
@@ -34,9 +40,9 @@ python3 -m venv .venv
 
 | # | Feature | Where |
 |---|---|---|
-| 1 | TLS impersonation (curl_cffi, Chrome profile) — bypasses many Cloudflare checks | `core/http.py` |
+| 1 | TLS impersonation (`curl_cffi`, Chrome 131 profile, consistent TLS/UA fingerprint) | `core/http.py` |
 | 2 | FlareSolverr fallback for JS challenges (cookies cached per host) | `--flare URL` |
-| 3 | Search-engine fallback for blocked sites (strict URL+name validation) | `--search-fallback` |
+| 3 | Search-engine fallback (DuckDuckGo Lite + Bing `en-US` + SerpAPI) | `--search-fallback` |
 | 4 | holehe-style email account checks (Spotify/X verified, more best-effort) | `email` |
 | 5 | Real WhatsApp (Baileys) + Telegram (Telethon) registration probes | `tools/`, env-gated |
 | 6 | Indonesian sources: operator prefix table, SINTA authors, PDDikti dorks | `phone`, `name` |
@@ -106,10 +112,7 @@ python tools/tg_check.py --login +6281234567890   # once
 export NOXINT_TG=1
 ```
 
-Web mentions: search-engine hits containing the number (strict match). Note: on
-Indonesian ISP networks (Internet Positif) DuckDuckGo/Mojeek are blocked and Bing
-often serves unrelated cached results — hits are only accepted when the number
-appears in the URL/title/snippet, otherwise the source reports 0.
+Web mentions: search-engine hits (SerpAPI -> DuckDuckGo Lite -> Bing) containing the number in `+62...`, `62...`, or local `08...` format (strict match). Note: hits are only accepted when the number appears in the URL/title/snippet, otherwise the source reports 0.
 
 Output is data-first: a `sources` table shows exactly what was queried and what
 was unavailable. No fake results, no implied findings.
@@ -125,7 +128,7 @@ Tokopedia, Shopee, Facebook people, Google/Bing dork.
 - link GPS: Google Maps + OSM
 
 ### `email <address>`
-- Gravatar existence
+- Gravatar existence + JSON profile enrichment (`display_name`, `location`, `bio`, linked `accounts`)
 - emailrep.io (free tier)
 - HIBP breaches (`HIBP_API_KEY`)
 - GitHub commit author search
@@ -146,9 +149,15 @@ AbuseIPDB (`ABUSEIPDB_KEY`), Shodan host (`SHODAN_KEY`), **reverse IP domains**
 (hackertarget), links (Censys, VirusTotal, GreyNoise, urlscan, crt.sh, SecurityTrails, Wayback).
 
 ### `name "<full name>"`
-Bing scrape (redirects unwrapped), Google via `SERPAPI_KEY`, **SINTA authors**
-(`sinta.kemdiktisaintek.go.id`), name variants, 18 dorks (LinkedIn, Facebook,
-Instagram, X, GitHub, TikTok, PDF, news, Kaskus, SINTA, PDDikti).
+DuckDuckGo Lite + Bing (`en-US`) scrape + Google via `SERPAPI_KEY`, **SINTA authors**
+(`sinta.kemdiktisaintek.go.id`), name variants, corporate email permutations, 20 dorks (LinkedIn, Facebook,
+Instagram, X, GitHub, TikTok, PDF, news, Kaskus, SINTA, PDDikti, LPSE, Putusan MA, BPOM, AHU/OSS).
+
+### `domain <domain>` · `nik <16-digit>` · `case <seed>` · `batch <file>` · `watch` · `tui`
+- `domain`: DNS audit (A/AAAA/MX/NS/TXT/CAA/CNAME + SPF/DMARC), TLS cert inspection, RDAP, passive subdomains, takeover hints.
+- `nik`: Offline 16-digit KTP parser (province, regency, DOB, age, gender, generation) + public web mentions (`SerpAPI`/`ddg_lite`/`bing`) + optional `NOXINT_NIK_API_URL`.
+- `case` / `batch` / `watch`: Pivot correlation + Mermaid graph, batch file scanning, interval monitoring with webhook alerts.
+- `tui`: Interactive Textual interface (`noxint tui`).
 
 ## Global flags
 
@@ -156,7 +165,7 @@ Instagram, X, GitHub, TikTok, PDF, news, Kaskus, SINTA, PDDikti).
 --proxy URL            http(s) proxy
 --proxy-file FILE      rotate proxies (one per line)
 --flare URL            FlareSolverr endpoint (http://127.0.0.1:8191)
---impersonate PROFILE  curl_cffi profile (default chrome124)
+--impersonate PROFILE  curl_cffi profile (default chrome131)
 --backend NAME         curl_cffi | requests
 --timeout SEC          default 12
 --rate N               requests/sec
@@ -182,7 +191,7 @@ Solves JS/captcha pages, returns HTML + sets `cf_clearance` cookie (cached per h
 
 ## Output
 
-`~/Projects/noxint/.workdir/reports/noxint_<kind>_<target>_<ts>.{json,md,html}`
+`~/Projects/noxint/.workdir/reports/noxint_<kind>_<target>_<ts>.{json,md,html}` (plus Obsidian `.md` & `.csv` export)
 Cache: `.workdir/cache/noxint.db`
 
 ## Site database
@@ -190,7 +199,8 @@ Cache: `.workdir/cache/noxint.db`
 `data/sites.json` — `auto` (machine checks) + `manual` (links only).
 
 ```json
-{"name":"GitHub","url":"https://api.github.com/users/{u}","type":"status","absent_status":[404],"cat":"dev"}
+{"name":"GitHub","url":"https://github.com/{u}","type":"status","verify":"body","absent_status":[404],"cat":"dev"}
+{"name":"GitLab","url":"https://gitlab.com/api/v4/users?username={u}","type":"json","path":"0.username","cat":"dev"}
 {"name":"Steam","url":"https://steamcommunity.com/id/{u}","type":"marker",
  "absent_markers":["The specified profile could not be found"],"cat":"gaming"}
 {"name":"Bluesky","url":"https://public.api.bsky.app/xrpc/com.atproto.identity.resolveHandle?handle={u}.bsky.app",
@@ -200,7 +210,8 @@ Cache: `.workdir/cache/noxint.db`
 ```
 
 Extra keys: `verify:"body"`, `required:[...]`, `absent_status:[...]`,
-`present_markers:[...]`, `blocked_markers:[...]`, `no_retry:true`.
+`present_markers:[...]`, `blocked_markers:[...]`, `allow_redirects:false`,
+WhatsMyName fields (`e_code`, `e_string`, `m_code`, `m_string`), `no_retry:true`.
 
 ### Validate the database
 
@@ -213,14 +224,14 @@ python tools/validate_sites.py --fix               # move false positives to man
 ## Tests
 
 ```bash
-.venv/bin/python -m unittest discover -s tests -v    # 30 tests
+.venv/bin/python -m unittest discover -s tests -v    # 60 tests
 ```
 
 ## Limitations (honest)
 
 - Cloudflare-protected sites still return `UNKNOWN` unless FlareSolverr is running
   or `--cookie cf_clearance=...` is supplied. The tool never guesses a profile.
-- Search fallback (Bing) is rate-limited/unstable; results are only accepted when the
+- Search fallback (`ddg_lite` / `bing`) can still be rate-limited; results are only accepted when the
   hit URL host matches the site and the username appears in URL/title/snippet.
 - holehe-style email checks: only Spotify and X are verified working; others are
   best-effort and expose raw evidence so you can judge.

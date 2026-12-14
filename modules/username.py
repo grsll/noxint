@@ -6,6 +6,7 @@ from urllib.parse import quote
 from ..core import cache
 from ..core.search import site_profile
 from ..core.util import Stopwatch, load_sites, now_iso
+from .enrich import enrich_results
 
 BLOCKED_STATUS = {401, 403, 407, 429, 503}
 BLOCKED_MARKERS = (
@@ -36,15 +37,34 @@ def _classify(site, username, r):
     status = r.status_code
     body = r.text or ""
     low = body.lower()
+    final_url = (getattr(r, "url", "") or "").lower()
 
-    if status in set(site.get("absent_status", [404, 410])):
+    absent_codes = set(site.get("absent_status", [404, 410]))
+    if site.get("m_code") is not None and site.get("m_code") != site.get("e_code") and not site.get("m_string"):
+        absent_codes.add(int(site["m_code"]))
+    if status in absent_codes:
         return "not_found", f"http {status}"
 
-    for marker in site.get("absent_markers", []):
+    if site.get("allow_redirects") is False and status in (301, 302, 303, 307, 308):
+        return ("found", f"redirect {status}") if site.get("redirect_is_found") else ("not_found", f"redirect {status}")
+
+    if final_url and username.lower() not in final_url:
+        from urllib.parse import urlparse
+        fpath = urlparse(final_url).path.rstrip("/") or "/"
+        if fpath in ("/", "/login", "/signin", "/signup", "/register", "/404", "/not-found", "/error"):
+            return "not_found", f"redirected to {fpath}"
+
+    absent_markers = list(site.get("absent_markers", []))
+    if site.get("m_string"):
+        absent_markers.append(site["m_string"])
+    for marker in absent_markers:
         if marker.lower() in low:
             return "not_found", f"marker: {marker[:40]}"
 
-    for marker in site.get("present_markers", []):
+    present_markers = list(site.get("present_markers", []))
+    if site.get("e_string"):
+        present_markers.append(site["e_string"])
+    for marker in present_markers:
         if marker.lower() in low:
             return "found", f"marker: {marker[:40]}"
 
@@ -54,9 +74,10 @@ def _classify(site, username, r):
             return "found", "required markers present"
         return "not_found", "required markers missing"
 
-    for marker in BLOCKED_MARKERS + tuple(m.lower() for m in site.get("blocked_markers", [])):
-        if marker in low:
-            return "unknown", f"blocked ({marker[:28]})"
+    if status in BLOCKED_STATUS or len(low) < 60000:
+        for marker in BLOCKED_MARKERS + tuple(m.lower() for m in site.get("blocked_markers", [])):
+            if marker in low:
+                return "unknown", f"blocked ({marker[:28]})"
 
     stype = site.get("type", "status")
 
@@ -75,6 +96,9 @@ def _classify(site, username, r):
     if status >= 400:
         return "not_found", f"http {status}"
 
+    if site.get("e_code") is not None and status != int(site["e_code"]):
+        return "unknown", f"http {status} != e_code {site['e_code']}"
+
     if stype == "marker":
         return "found", f"http {status}"
     if stype == "status" and site.get("verify") != "body":
@@ -90,11 +114,12 @@ def check_site(engine, site, username):
     rec = {"name": site["name"], "url": url, "cat": site.get("cat", ""),
            "status": "unknown", "note": "", "http": None}
 
+    allow_redir = site.get("allow_redirects", True)
     if stype == "json-post":
         payload = json.loads(json.dumps(site.get("json", {})).replace("{u}", username))
-        r = engine.post(url, json=payload, headers={"Accept": "application/json"})
+        r = engine.post(url, json=payload, headers={"Accept": "application/json"}, allow_redirects=allow_redir)
     else:
-        r = engine.get(url)
+        r = engine.get(url, allow_redirects=allow_redir)
 
     if r is None:
         rec["note"] = "request failed"
@@ -104,9 +129,8 @@ def check_site(engine, site, username):
     state, detail = _classify(site, username, r)
     if state == "unknown" and ("403" in str(detail) or "429" in str(detail)) and not site.get("no_retry"):
         import time
-        ua = engine.ua()
         time.sleep(1.2)
-        r2 = engine.get(url, headers={"User-Agent": ua})
+        r2 = engine.get(url, allow_redirects=allow_redir)
         if r2 is not None:
             state2, detail2 = _classify(site, username, r2)
             if state2 != "unknown":
@@ -133,7 +157,7 @@ def generate_variants(username):
 
 def run(engine, username, categories=None, include_manual=True, workers=10,
         on_progress=None, variants=False, search_fallback=False, cache_results=True,
-        variant_limit=None):
+        variant_limit=None, enrich=False):
     db = load_sites()
     sites = db.get("auto", [])
     cats = {c.strip().lower() for c in categories} if categories else None
@@ -188,6 +212,10 @@ def run(engine, username, categories=None, include_manual=True, workers=10,
                     if on_progress:
                         on_progress(rec)
 
+    pivots = None
+    if enrich:
+        pivots = enrich_results(engine, results, username, workers=workers)
+
     results.sort(key=lambda r: (r["status"] != "found", r["status"] != "unknown",
                                 r["name"].lower(), r.get("variant", "")))
     result = {
@@ -199,6 +227,8 @@ def run(engine, username, categories=None, include_manual=True, workers=10,
         "results": results,
         "manual": manual,
     }
+    if pivots:
+        result["pivots"] = pivots
     if cache_results:
         changes = cache.store("username", username, results)
         for rec in results:

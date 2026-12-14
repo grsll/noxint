@@ -2,9 +2,10 @@
   "auto": [
     {
       "name": "GitHub",
-      "url": "https://api.github.com/users/{u}",
+      "url": "https://github.com/{u}",
       "type": "status",
       "cat": "dev",
+      "verify": "body",
       "absent_status": [
         404
       ]
@@ -17,10 +18,10 @@
     },
     {
       "name": "GitLab",
-      "url": "https://gitlab.com/{u}",
-      "type": "status",
-      "cat": "dev",
-      "verify": "body"
+      "url": "https://gitlab.com/api/v4/users?username={u}",
+      "type": "json",
+      "path": "0.username",
+      "cat": "dev"
     },
     {
       "name": "Bitbucket",
@@ -45,8 +46,9 @@
     },
     {
       "name": "npm",
-      "url": "https://registry.npmjs.org/-/user/org.couchdb.user:{u}",
-      "type": "status",
+      "url": "https://registry.npmjs.org/-/v1/search?text=maintainer:{u}&size=1",
+      "type": "json",
+      "path": "total",
       "cat": "dev"
     },
     {
@@ -145,8 +147,7 @@
       "url": "https://www.reddit.com/user/{u}/about.json",
       "type": "status",
       "absent_status": [
-        404,
-        403
+        404
       ],
       "cat": "social",
       "verify": "body"

@@ -32,7 +32,7 @@ BLOCK_MARKERS = (
     "access denied", "request blocked", "checking your browser",
 )
 
-IMPERSONATE = os.environ.get("NOXINT_IMPERSONATE", "chrome124")
+IMPERSONATE = os.environ.get("NOXINT_IMPERSONATE", "chrome131")
 
 
 class SimpleResponse:
@@ -166,9 +166,13 @@ class Engine:
         if s is not None:
             return s
         if self.backend == "curl_cffi" and _HAS_CFFI:
-            try:
-                s = cffi_requests.Session(impersonate=self.impersonate, verify=self.verify)
-            except Exception:
+            for profile in (self.impersonate, "chrome124", "chrome120"):
+                try:
+                    s = cffi_requests.Session(impersonate=profile, verify=self.verify)
+                    break
+                except Exception:
+                    s = None
+            if s is None:
                 s = requests.Session()
                 adapter = HTTPAdapter(max_retries=self.retries, pool_connections=64, pool_maxsize=64)
                 s.mount("https://", adapter)
@@ -183,12 +187,14 @@ class Engine:
         self._local.s = s
         return s
 
-    def _headers(self, url, extra=None):
+    def _headers(self, url, extra=None, is_cffi=False):
         headers = dict(extra or {})
-        headers.setdefault("User-Agent", self.ua())
-        headers.setdefault("Accept", "text/html,application/json;q=0.9,application/xhtml+xml,*/*;q=0.8")
-        headers.setdefault("Accept-Language", "en-US,en;q=0.9,id;q=0.8")
-        headers.setdefault("Cache-Control", "no-cache")
+        if not is_cffi or self.fixed_ua:
+            headers.setdefault("User-Agent", self.ua())
+        if not is_cffi:
+            headers.setdefault("Accept", "text/html,application/json;q=0.9,application/xhtml+xml,*/*;q=0.8")
+            headers.setdefault("Accept-Language", "en-US,en;q=0.9,id;q=0.8")
+            headers.setdefault("Cache-Control", "no-cache")
         cookie = self.cookie or ""
         flare_cookie = self.flare.cookie_header(url) if self.flare else ""
         if flare_cookie:
@@ -199,19 +205,22 @@ class Engine:
 
     def request(self, method, url, **kw):
         self.limiter.wait()
-        headers = self._headers(url, kw.pop("headers", None))
+        sess = self._session()
+        is_cffi = _HAS_CFFI and isinstance(sess, cffi_requests.Session)
+        headers = self._headers(url, kw.pop("headers", None), is_cffi=is_cffi)
+        allow_redirects = kw.pop("allow_redirects", True)
         proxy = self.pool.next()
         proxies = {"http": proxy, "https": proxy} if proxy else None
         resp = None
         try:
-            resp = self._session().request(
+            resp = sess.request(
                 method, url, headers=headers, timeout=self.timeout,
-                proxies=proxies, verify=self.verify, allow_redirects=True, **kw
+                proxies=proxies, verify=self.verify, allow_redirects=allow_redirects, **kw
             )
         except TypeError:
             try:
-                resp = self._session().request(method, url, headers=headers,
-                                               timeout=self.timeout, **kw)
+                resp = sess.request(method, url, headers=headers,
+                                    timeout=self.timeout, **kw)
             except Exception:
                 resp = None
         except Exception:

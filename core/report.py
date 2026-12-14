@@ -1,4 +1,6 @@
+import csv
 import html
+import io
 import json
 import os
 
@@ -109,11 +111,16 @@ def _render_generic(d):
     body = ""
     if info:
         body += f'<div class="card"><h2>Data</h2>{_kv(list(info.items()))}</div>'
+    if d.get("graph_mermaid"):
+        body += (f'<div class="card"><h2>Entity Graph (Mermaid)</h2>'
+                 f'<pre>{_e(d["graph_mermaid"])}</pre></div>')
     for section, items in d.get("sections", {}).items():
         if isinstance(items, list) and items and isinstance(items[0], dict):
             keys = list(items[0].keys())
             rows = [[_e(i.get(k)) for k in keys] for i in items]
             body += f'<div class="card"><h2>{_e(section)}</h2>{_table(keys, rows)}</div>'
+        elif isinstance(items, dict):
+            body += f'<div class="card"><h2>{_e(section)}</h2>{_kv(list(items.items()))}</div>'
         else:
             body += (f'<div class="card"><h2>{_e(section)}</h2><pre>'
                      f'{_e(json.dumps(items, indent=2, ensure_ascii=False))}</pre></div>')
@@ -146,7 +153,16 @@ def render_markdown(d):
     if kind == "username":
         found = [r for r in d["results"] if r["status"] == "found"]
         lines += ["## Found", ""]
-        lines += [f"- [{r['name']}]({r['url']})" for r in found] or ["- none"]
+        for r in found:
+            lines.append(f"- [{r['name']}]({r['url']})")
+            if r.get("profile"):
+                p = r["profile"]
+                meta = [p.get("display_name"), p.get("location"), p.get("bio")]
+                meta = [str(m).replace("\n", " ")[:120] for m in meta if m]
+                if meta:
+                    lines.append(f"  - _{' · '.join(meta)}_")
+        if not found:
+            lines.append("- none")
         lines += ["", "## Not found", ""]
         lines += [f"- {r['name']} — {r['url']}" for r in d["results"] if r["status"] == "not_found"]
         unknown = [r for r in d["results"] if r["status"] not in ("found", "not_found")]
@@ -170,6 +186,8 @@ def render_markdown(d):
     else:
         lines += ["## Data", "", "```json",
                   json.dumps(d.get("info", {}), indent=2, ensure_ascii=False), "```"]
+        if d.get("graph_mermaid"):
+            lines += ["", "## Entity Graph", "", "```mermaid", d["graph_mermaid"], "```"]
         for section, items in d.get("sections", {}).items():
             lines += ["", f"## {section}", "", "```json",
                       json.dumps(items, indent=2, ensure_ascii=False), "```"]
@@ -179,17 +197,117 @@ def render_markdown(d):
     return "\n".join(lines) + "\n"
 
 
-def write_reports(d):
+def render_obsidian(d):
+    """Obsidian-flavored Markdown with YAML frontmatter and [[wikilinks]]."""
+    kind = d.get("kind", "generic")
+    target = str(d.get("target") or "")
+    lines = [
+        "---",
+        f"type: osint-{kind}",
+        f"target: \"{target}\"",
+        f"generated: \"{d.get('timestamp', now_iso())}\"",
+        "tags: [noxint, osint, " + kind + "]",
+        "---",
+        "",
+        f"# [[{target}]] ({kind})",
+        "",
+    ]
+    if kind == "username":
+        found = [r for r in d.get("results", []) if r.get("status") == "found"]
+        lines += ["## Discovered Accounts", ""]
+        for r in found:
+            lines.append(f"- [[{r['name']}]] — [{r['url']}]({r['url']})")
+            for piv in (r.get("profile") or {}).get("pivots", []):
+                lines.append(f"  - pivot: [[{piv}]]")
+        if not found:
+            lines.append("- _none_")
+    elif kind == "case":
+        lines += ["## Entities", ""]
+        for node in d.get("sections", {}).get("nodes", []):
+            lines.append(f"- [[{node.get('id')}]] (`{node.get('kind')}`)")
+        if d.get("graph_mermaid"):
+            lines += ["", "## Graph", "", "```mermaid", d["graph_mermaid"], "```"]
+    else:
+        lines += ["## Attributes", ""]
+        for k, v in d.get("info", {}).items():
+            lines.append(f"- **{k}**: `{v}`")
+        for sec, items in d.get("sections", {}).items():
+            lines += ["", f"## {sec}", ""]
+            if isinstance(items, dict):
+                for k, v in items.items():
+                    lines.append(f"- **{k}**: `{v}`")
+            elif isinstance(items, list):
+                for it in items[:100]:
+                    lines.append(f"- {it}")
+    return "\n".join(lines) + "\n"
+
+
+def _extract_edges(d):
+    kind = d.get("kind", "generic")
+    target = str(d.get("target") or "")
+    edges = []
+    if kind == "username":
+        for r in d.get("results", []):
+            if r.get("status") == "found":
+                edges.append((target, "has_account", f"{r['name']}:{r['url']}", r.get("cat", "")))
+                for piv in (r.get("profile") or {}).get("pivots", []):
+                    edges.append((f"{r['name']}:{target}", "pivots_to", piv, "profile"))
+    elif kind == "case":
+        for e in d.get("sections", {}).get("edges", []):
+            edges.append((e.get("src", ""), e.get("rel", ""), e.get("dst", ""), e.get("note", "")))
+    elif kind == "domain":
+        for sub in d.get("sections", {}).get("subdomains", []) or []:
+            edges.append((target, "has_subdomain", sub, "passive"))
+        for ip in (d.get("info", {}).get("dns", {}).get("a") or []):
+            edges.append((target, "resolves_to", ip, "A"))
+    elif kind == "email":
+        for acc in d.get("sections", {}).get("accounts", []) or []:
+            if isinstance(acc, dict) and acc.get("exists"):
+                edges.append((target, "registered_at", acc.get("site", ""), str(acc.get("evidence", ""))[:80]))
+    else:
+        for k, v in d.get("info", {}).items():
+            if v not in (None, "", [], {}):
+                edges.append((target, str(k), str(v)[:120], kind))
+    return edges
+
+
+def render_csv(d):
+    """Edge-list CSV suitable for Maltego / Gephi / spreadsheet import."""
+    buf = io.StringIO()
+    w = csv.writer(buf)
+    w.writerow(["source", "relation", "target", "detail"])
+    for row in _extract_edges(d):
+        w.writerow(row)
+    return buf.getvalue()
+
+
+def write_reports(d, formats=None):
     kind = d.get("kind", "generic")
     base = os.path.join(REPORTS, f"noxint_{kind}_{slug(d.get('target'))}_{ts()}")
+    fmts = set(formats) if formats else {"json", "html", "md"}
+    if "all" in fmts:
+        fmts = {"json", "html", "md", "obsidian", "csv"}
     paths = {}
-    paths["json"] = save_json(base + ".json", d)
-    html_path = base + ".html"
-    with open(html_path, "w", encoding="utf-8") as f:
-        f.write(render_html(d))
-    paths["html"] = html_path
-    md_path = base + ".md"
-    with open(md_path, "w", encoding="utf-8") as f:
-        f.write(render_markdown(d))
-    paths["md"] = md_path
+    if "json" in fmts:
+        paths["json"] = save_json(base + ".json", d)
+    if "html" in fmts:
+        html_path = base + ".html"
+        with open(html_path, "w", encoding="utf-8") as f:
+            f.write(render_html(d))
+        paths["html"] = html_path
+    if "md" in fmts:
+        md_path = base + ".md"
+        with open(md_path, "w", encoding="utf-8") as f:
+            f.write(render_markdown(d))
+        paths["md"] = md_path
+    if "obsidian" in fmts:
+        obs_path = base + ".obsidian.md"
+        with open(obs_path, "w", encoding="utf-8") as f:
+            f.write(render_obsidian(d))
+        paths["obsidian"] = obs_path
+    if "csv" in fmts:
+        csv_path = base + ".csv"
+        with open(csv_path, "w", encoding="utf-8", newline="") as f:
+            f.write(render_csv(d))
+        paths["csv"] = csv_path
     return paths

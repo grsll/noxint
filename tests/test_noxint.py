@@ -61,6 +61,17 @@ class ClassifyTests(unittest.TestCase):
         site = {"type": "json", "path": "did", "absent_status": [400]}
         self.assertEqual(user_mod._classify(site, "x", resp(400, payload={}))[0], "not_found")
 
+    def test_redirect_not_found(self):
+        r = SimpleNamespace(status_code=200, text="login", headers={}, url="https://example.com/login")
+        self.assertEqual(user_mod._classify({"type": "status"}, "alice", r)[0], "not_found")
+        r302 = SimpleNamespace(status_code=302, text="", headers={"Location": "/login"}, url="")
+        self.assertEqual(user_mod._classify({"type": "status", "allow_redirects": False}, "alice", r302)[0], "not_found")
+
+    def test_wmn_e_string_m_string(self):
+        site = {"e_code": 200, "e_string": "profile-card", "m_code": 200, "m_string": "User missing"}
+        self.assertEqual(user_mod._classify(site, "alice", resp(200, "<div class='profile-card'>"))[0], "found")
+        self.assertEqual(user_mod._classify(site, "alice", resp(200, "User missing"))[0], "not_found")
+
 
 class PhoneTests(unittest.TestCase):
     def test_indonesian_mobile(self):
@@ -128,6 +139,10 @@ class SearchTests(unittest.TestCase):
         u = "https://www.bing.com/ck/a?!&&p=x&u=a1aHR0cHM6Ly9naXRodWIuY29tL3RvcnZhbGRz&ntb=1"
         self.assertEqual(search.unwrap_bing(u), "https://github.com/torvalds")
 
+    def test_unwrap_ddg(self):
+        u = "//duckduckgo.com/l/?uddg=https%3A%2F%2Fgithub.com%2Ftorvalds&rut=123"
+        self.assertEqual(search.unwrap_ddg(u), "https://github.com/torvalds")
+
     def test_matches_requires_host_and_name(self):
         results = [
             {"url": "https://github.com/alice", "title": "alice", "snippet": ""},
@@ -139,7 +154,8 @@ class SearchTests(unittest.TestCase):
 
 class CacheTests(unittest.TestCase):
     def test_diff(self):
-        with mock.patch.object(cache, "DB_PATH", "/tmp/opencode/noxint_cache_test.db"):
+        import tempfile
+        with mock.patch.object(cache, "DB_PATH", os.path.join(tempfile.gettempdir(), "noxint_cache_test.db")):
             if os.path.exists(cache.DB_PATH):
                 os.remove(cache.DB_PATH)
             recs = [{"name": "GitHub", "status": "not_found"}, {"name": "GitLab", "status": "not_found"}]
@@ -161,7 +177,8 @@ class ConfigTests(unittest.TestCase):
         self.assertTrue(m.startswith("abcd") and m.endswith("op"))
 
     def test_key_roundtrip(self):
-        with mock.patch.object(config, "KEYS_FILE", "/tmp/opencode/noxint_keys.env"):
+        import tempfile
+        with mock.patch.object(config, "KEYS_FILE", os.path.join(tempfile.gettempdir(), "noxint_keys.env")):
             if os.path.exists(config.KEYS_FILE):
                 os.remove(config.KEYS_FILE)
             config.set_key("FOO_KEY", "bar123")
@@ -275,9 +292,10 @@ class ProbeTests(unittest.TestCase):
                 {"name": "rl", "exists": False, "rateLimit": True},
                 {"name": "dead", "exists": False, "rateLimit": False}]
         fake = [f for f in fake if f["name"] != "dead"]  # dead never appended
+        import tempfile
         with mock.patch.object(probe, "registry") as reg, \
              mock.patch.object(probe, "_arun", return_value=fake), \
-             mock.patch.object(probe, "VERIFY_FILE", "/tmp/opencode/jejak_probe.json"):
+             mock.patch.object(probe, "VERIFY_FILE", os.path.join(tempfile.gettempdir(), "jejak_probe.json")):
             if os.path.exists(probe.VERIFY_FILE):
                 os.remove(probe.VERIFY_FILE)
             reg.return_value = [{"name": n, "cat": "t", "fn": None}

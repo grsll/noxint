@@ -251,16 +251,19 @@ def web_hits(engine, e164, limit=6):
     from ..core import search
     digits = e164.lstrip("+")
     queries = [f'"{e164}"', f'"{digits}"']
+    needles = [e164, digits]
+    if e164.startswith("+62"):
+        local_id = "0" + e164[3:]
+        queries.append(f'"{local_id}"')
+        needles.append(local_id)
     hits = []
     seen = set()
     for query in queries:
-        data = search.serpapi(engine, query, count=20)
-        if "results" not in data:
-            data = search.bing(engine, query, count=20)
+        data = search.search(engine, query, count=20)
         for res in data.get("results", []):
             url = res.get("url", "")
             blob = " ".join([url, res.get("title", ""), res.get("snippet", "")])
-            if (digits not in blob and e164 not in blob) or url in seen:
+            if not any(n in blob for n in needles) or url in seen:
                 continue
             seen.add(url)
             hits.append(res)

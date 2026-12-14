@@ -14,12 +14,17 @@ from .core import config
 from .core.http import Engine, FlareSolverr
 from .core.report import write_reports
 from .core.util import ensure_dirs, load_sites
+from .modules import batch as batch_mod
+from .modules import case as case_mod
+from .modules import domain as domain_mod
 from .modules import email as email_mod
 from .modules import ip as ip_mod
 from .modules import name as name_mod
+from .modules import nik as nik_mod
 from .modules import photo as photo_mod
 from .modules import phone as phone_mod
 from .modules import username as username_mod
+from .modules import watch as watch_mod
 
 BANNER = r"""
 ██╗   ██╗ ██████╗ ██╗  ██╗ ██╗   ██╗ ██████╗
@@ -36,7 +41,10 @@ console = Console()
 
 def _engine(args):
     cookie = args.cookie or os.environ.get("NOXINT_COOKIE")
-    return Engine(proxy=args.proxy, proxy_file=args.proxy_file, timeout=args.timeout,
+    proxy = args.proxy
+    if getattr(args, "tor", False) and not proxy:
+        proxy = os.environ.get("NOXINT_TOR_PROXY", "socks5h://127.0.0.1:9050")
+    return Engine(proxy=proxy, proxy_file=args.proxy_file, timeout=args.timeout,
                   rate=args.rate, jitter=args.jitter, insecure=args.insecure,
                   user_agent=args.user_agent, cookie=cookie,
                   impersonate=args.impersonate, backend=args.backend,
@@ -46,7 +54,11 @@ def _engine(args):
 def _finish(result, args, title):
     paths = {}
     if not args.no_report:
-        paths = write_reports(result)
+        raw_exp = getattr(args, "export", None)
+        formats = None
+        if raw_exp:
+            formats = [x.strip().lower() for part in raw_exp for x in part.split(",") if x.strip()]
+        paths = write_reports(result, formats=formats)
     if args.json:
         sys.stdout.write(json.dumps(result, ensure_ascii=False) + "\n")
         sys.stdout.flush()
@@ -82,7 +94,8 @@ def cmd_user(args):
                                   workers=args.workers, on_progress=on_progress,
                                   variants=args.variants, variant_limit=args.variant_limit,
                                   search_fallback=args.search_fallback,
-                                  cache_results=not args.no_cache)
+                                  cache_results=not args.no_cache,
+                                  enrich=args.enrich)
 
     table = Table(title=f"username: {args.username}", title_style="bold cyan", show_lines=False)
     table.add_column("Site", style="white")
@@ -110,6 +123,19 @@ def cmd_user(args):
                   f"[dim]{sum(1 for r in result['results'] if r['status']=='not_found')} not found · "
                   f"{sum(1 for r in result['results'] if r['status'] not in ('found','not_found'))} unknown[/dim] · "
                   f"{result['elapsed']}s")
+
+    if args.enrich:
+        enriched = [r for r in result["results"] if r.get("profile")]
+        if enriched:
+            et = Table(title="enriched profiles", title_style="bold magenta", show_lines=True)
+            et.add_column("Site"); et.add_column("Name"); et.add_column("Bio / Info", style="dim")
+            et.add_column("Pivots", style="cyan")
+            for r in enriched:
+                p = r["profile"]
+                bio = (p.get("bio") or p.get("location") or "")[:120]
+                piv = ", ".join(p.get("pivots", []))
+                et.add_row(r["name"], p.get("display_name", ""), bio, piv)
+            console.print(et)
 
     if result.get("manual") and not args.only_found:
         mt = Table(title="manual verification", title_style="bold yellow")
@@ -257,9 +283,19 @@ def cmd_name(args):
     with console.status("searching public sources..."):
         result = name_mod.run(engine, args.name, extra_dork=args.dork,
                               include_links=not args.no_links,
-                              use_providers=not args.no_providers)
+                              use_providers=not args.no_providers,
+                              domain=args.domain)
     console.print(Panel(", ".join(result["info"]["variants"]),
                         title="name variants", border_style="cyan"))
+
+    perms = result["sections"].get("email_permutations")
+    if perms:
+        pt = Table(title=f"email permutations ({args.domain})", title_style="bold green")
+        pt.add_column("Candidate"); pt.add_column("Gravatar")
+        for p in perms:
+            grav = "[green]YES[/green]" if p.get("gravatar") else ("[dim]—[/dim]" if p.get("gravatar") is False else "[dim]skipped[/dim]")
+            pt.add_row(p["email"], grav)
+        console.print(pt)
 
     for section, data in result["sections"].items():
         if not isinstance(data, dict):
@@ -404,6 +440,169 @@ def cmd_config(args):
     console.print(f"[dim]keys file: {config.KEYS_FILE}[/dim]")
 
 
+def cmd_domain(args):
+    engine = _engine(args)
+    with console.status("auditing domain..."):
+        result = domain_mod.run(engine, args.domain,
+                                subdomains=not args.no_subdomains,
+                                rdap=not args.no_rdap,
+                                ssl_check=not args.no_ssl,
+                                include_links=not args.no_links)
+    t = Table(title=f"domain: {result['target']}", title_style="bold cyan")
+    t.add_column("Field", style="dim"); t.add_column("Value")
+    for k, v in result["info"].items():
+        if isinstance(v, (dict, list)):
+            v = json.dumps(v, ensure_ascii=False)
+        t.add_row(k, str(v))
+    console.print(t)
+
+    for sec in ("ssl", "rdap", "subdomain_sources"):
+        data = result["sections"].get(sec)
+        if isinstance(data, dict):
+            st = Table(title=sec, title_style="bold magenta")
+            st.add_column("Key", style="dim"); st.add_column("Value")
+            for k, v in data.items():
+                if isinstance(v, (dict, list)):
+                    v = json.dumps(v, ensure_ascii=False)
+                st.add_row(str(k), str(v))
+            console.print(st)
+
+    subs = result["sections"].get("subdomains") or []
+    if subs:
+        console.print(Panel(", ".join(subs[:60]) + (f" ... (+{len(subs)-60})" if len(subs) > 60 else ""),
+                            title=f"passive subdomains ({len(subs)})", border_style="green"))
+
+    hints = result["sections"].get("takeover_hints") or []
+    if hints:
+        ht = Table(title="potential subdomain takeover", title_style="bold red")
+        ht.add_column("Subdomain"); ht.add_column("CNAME"); ht.add_column("Service")
+        for h in hints:
+            ht.add_row(h["subdomain"], h["cname"], h["service"])
+        console.print(ht)
+
+    if result["links"] and not args.no_links:
+        lt = Table(title="links", title_style="bold yellow")
+        lt.add_column("Service"); lt.add_column("URL", style="dim")
+        for l in result["links"]:
+            lt.add_row(l["name"], l["url"])
+        console.print(lt)
+
+    paths = _finish(result, args, "domain")
+    _print_paths(paths)
+
+
+def cmd_nik(args):
+    engine = None if args.no_providers else _engine(args)
+    with console.status("parsing NIK..."):
+        result = nik_mod.run(args.nik, engine=engine, use_providers=not args.no_providers)
+    t = Table(title=f"nik: {result['target']}", title_style="bold cyan")
+    t.add_column("Field", style="dim"); t.add_column("Value")
+    for k, v in result["info"].items():
+        t.add_row(str(k), str(v))
+    console.print(t)
+
+    cands = result["sections"].get("name_candidates")
+    if cands:
+        console.print(Panel(", ".join(cands), title="name candidates (from public mentions)", border_style="green"))
+
+    srcs = result["sections"].get("sources")
+    if isinstance(srcs, dict) and srcs:
+        st = Table(title="sources", title_style="bold blue")
+        st.add_column("Source", style="dim"); st.add_column("Status")
+        for k, v in srcs.items():
+            st.add_row(str(k), str(v))
+        console.print(st)
+
+    hits = result["sections"].get("web_mentions")
+    if hits:
+        ht = Table(title="web mentions", title_style="bold magenta", show_lines=True)
+        ht.add_column("Title"); ht.add_column("URL", style="dim"); ht.add_column("Snippet", style="dim")
+        for h in hits:
+            ht.add_row(h.get("title", ""), h.get("url", ""), (h.get("snippet") or "")[:160])
+        console.print(ht)
+
+    if result["links"]:
+        lt = Table(title="links", title_style="bold yellow")
+        lt.add_column("Service"); lt.add_column("URL", style="dim")
+        for l in result["links"]:
+            lt.add_row(l["name"], l["url"])
+        console.print(lt)
+    paths = _finish(result, args, "nik")
+    _print_paths(paths)
+
+
+def cmd_case(args):
+    engine = _engine(args)
+    with console.status(f"running case pivot on [bold]{args.seed}[/bold]..."):
+        result = case_mod.run(engine, args.seed, seed_type=args.type,
+                              depth=args.depth, workers=args.workers,
+                              deep_email=args.deep_email)
+    t = Table(title=f"case: {args.seed}", title_style="bold cyan")
+    t.add_column("Field", style="dim"); t.add_column("Value")
+    for k, v in result["info"].items():
+        t.add_row(str(k), str(v))
+    t.add_row("elapsed", f"{result['elapsed']}s")
+    console.print(t)
+
+    edges = result["sections"].get("edges") or []
+    if edges:
+        et = Table(title=f"entity graph ({len(edges)} edges)", title_style="bold magenta")
+        et.add_column("Source"); et.add_column("Relation", style="cyan"); et.add_column("Target")
+        for e in edges[:60]:
+            et.add_row(e["src"], e["rel"], e["dst"])
+        console.print(et)
+
+    paths = _finish(result, args, "case")
+    _print_paths(paths)
+
+
+def cmd_watch(args):
+    engine = _engine(args)
+    interval_sec = watch_mod.parse_interval(args.interval)
+
+    def on_tick(snap):
+        console.print(f"[cyan][{snap['timestamp']}][/cyan] #{snap['tick']} "
+                      f"{snap['kind']}:{snap['target']} — {snap['summary']}")
+        for item in snap["new"]:
+            console.print(f"  [green]+ NEW[/green] {item}")
+        for item in snap["gone"]:
+            console.print(f"  [red]- GONE[/red] {item}")
+
+    history = watch_mod.watch_loop(
+        engine, args.kind, args.target, interval_sec=interval_sec,
+        count=args.count, webhook=args.webhook, workers=args.workers, on_tick=on_tick
+    )
+    if args.json:
+        sys.stdout.write(json.dumps(history, ensure_ascii=False) + "\n")
+        sys.stdout.flush()
+
+
+def cmd_batch(args):
+    engine = _engine(args)
+    targets = batch_mod.load_targets(args.file)
+    if not targets:
+        console.print("[yellow]no targets found in file[/yellow]")
+        return
+    with console.status(f"running batch {args.kind} ({len(targets)} targets)..."):
+        result = batch_mod.run(engine, args.kind, targets, workers=args.workers)
+    summary = result["sections"].get("summary") or []
+    if summary:
+        keys = list(summary[0].keys())
+        t = Table(title=f"batch {args.kind} ({len(targets)})", title_style="bold cyan")
+        for k in keys:
+            t.add_column(k)
+        for row in summary:
+            t.add_row(*(str(row.get(k, "")) for k in keys))
+        console.print(t)
+    paths = _finish(result, args, "batch")
+    _print_paths(paths)
+
+
+def cmd_tui(args):
+    from .tui import launch
+    launch()
+
+
 def cmd_sites(args):
     db = load_sites()
     t = Table(title="username sites", title_style="bold cyan")
@@ -422,25 +621,28 @@ def cmd_sites(args):
 
 def _common_opts(parser, suppress_defaults=False):
     default = argparse.SUPPRESS if suppress_defaults else None
-    parser.add_argument("--proxy", default=default, help="http(s) proxy URL")
+    parser.add_argument("--proxy", default=default, help="http(s)/socks proxy URL")
+    parser.add_argument("--tor", action="store_true", default=default, help="route via Tor (socks5h://127.0.0.1:9050)")
+    parser.add_argument("--export", action="append", default=default,
+                        help="report export formats: json,html,md,obsidian,csv,all")
     parser.add_argument("--timeout", type=float, default=default or 12.0)
     parser.add_argument("--rate", type=float, default=default or 0.0, help="requests/sec limit")
     parser.add_argument("--jitter", type=float, default=default or 0.0)
     parser.add_argument("--workers", type=int, default=default or 10)
-    parser.add_argument("--insecure", action="store_true", help="skip TLS verification")
+    parser.add_argument("--insecure", action="store_true", default=default, help="skip TLS verification")
     parser.add_argument("--user-agent", default=default)
     parser.add_argument("--cookie", default=default, help="raw Cookie header (cf_clearance etc.)")
     parser.add_argument("--proxy-file", default=default, help="file with one proxy per line")
     parser.add_argument("--flare", default=default, help="FlareSolverr URL (http://127.0.0.1:8191)")
     parser.add_argument("--impersonate", default=default, help="curl_cffi profile (chrome124)")
     parser.add_argument("--backend", default=default, choices=["curl_cffi", "requests"])
-    parser.add_argument("--json", action="store_true", help="print raw JSON")
-    parser.add_argument("--no-report", action="store_true", help="do not write report files")
+    parser.add_argument("--json", action="store_true", default=default, help="print raw JSON")
+    parser.add_argument("--no-report", action="store_true", default=default, help="do not write report files")
 
 
 def build_parser():
     p = argparse.ArgumentParser(prog="noxint", description="noxint — recon toolkit")
-    p.add_argument("-V", "--version", action="version", version="noxint 1.1.0")
+    p.add_argument("-V", "--version", action="version", version="noxint 1.2.0")
     _common_opts(p)
 
     common = argparse.ArgumentParser(add_help=False)
@@ -455,6 +657,7 @@ def build_parser():
     u.add_argument("--variants", action="store_true", help="also scan username variants")
     u.add_argument("--variant-limit", type=int, default=None)
     u.add_argument("--search-fallback", action="store_true", help="verify blocked sites via search engine")
+    u.add_argument("--enrich", action="store_true", help="scrape profile metadata & extract pivots from FOUND sites")
     u.add_argument("--no-cache", action="store_true", help="do not store/diff results")
     u.set_defaults(func=cmd_user)
 
@@ -483,9 +686,46 @@ def build_parser():
     nm = sub.add_parser("name", parents=[common], help="public web search by name")
     nm.add_argument("name")
     nm.add_argument("--dork", default=None, help="extra dork keyword")
+    nm.add_argument("--domain", default=None, help="generate & check email permutations on domain")
     nm.add_argument("--no-providers", action="store_true")
     nm.add_argument("--no-links", action="store_true")
     nm.set_defaults(func=cmd_name)
+
+    dm = sub.add_parser("domain", parents=[common], help="domain recon: DNS, subdomains, RDAP, SSL")
+    dm.add_argument("domain")
+    dm.add_argument("--no-subdomains", action="store_true")
+    dm.add_argument("--no-rdap", action="store_true")
+    dm.add_argument("--no-ssl", action="store_true")
+    dm.add_argument("--no-links", action="store_true")
+    dm.set_defaults(func=cmd_domain)
+
+    nk = sub.add_parser("nik", parents=[common], help="Indonesian NIK (KTP) parser + public mention lookup")
+    nk.add_argument("nik")
+    nk.add_argument("--no-providers", action="store_true", help="offline parse only (skip web mention/API lookup)")
+    nk.set_defaults(func=cmd_nik)
+
+    cs = sub.add_parser("case", parents=[common], help="auto-pivot entity correlation graph")
+    cs.add_argument("seed")
+    cs.add_argument("--type", choices=["email", "username", "phone", "domain", "ip"], default=None)
+    cs.add_argument("--depth", type=int, default=1, help="pivot hop depth (default 1)")
+    cs.add_argument("--deep-email", action="store_true", help="run holehe email probe during pivot")
+    cs.set_defaults(func=cmd_case)
+
+    wt = sub.add_parser("watch", parents=[common], help="periodic monitor with NEW/GONE diff & webhook")
+    wt.add_argument("kind", choices=["user", "domain", "ip"])
+    wt.add_argument("target")
+    wt.add_argument("--interval", default="3600", help="interval (e.g. 30s, 15m, 6h)")
+    wt.add_argument("--count", type=int, default=0, help="max checks (0 = continuous)")
+    wt.add_argument("--webhook", default=None, help="Discord/Slack/HTTP webhook URL")
+    wt.set_defaults(func=cmd_watch)
+
+    bt = sub.add_parser("batch", parents=[common], help="batch scan targets from file")
+    bt.add_argument("kind", choices=["user", "phone", "email", "ip", "domain", "nik"])
+    bt.add_argument("file")
+    bt.set_defaults(func=cmd_batch)
+
+    tu = sub.add_parser("tui", help="launch interactive Textual TUI workbench")
+    tu.set_defaults(func=cmd_tui)
 
     st = sub.add_parser("sites", parents=[common], help="list username site database")
     st.set_defaults(func=cmd_sites)
@@ -510,12 +750,15 @@ def build_parser():
 
 def main(argv=None):
     global console
-    args = build_parser().parse_args(argv)
+    raw_argv = sys.argv[1:] if argv is None else list(argv)
+    if not raw_argv:
+        raw_argv = ["tui"]
+    args = build_parser().parse_args(raw_argv)
     config.load_keys()
     ensure_dirs()
     if args.json:
         console = Console(stderr=True)
-    if args.cmd not in ("sites", "config", "session") and not args.json:
+    if args.cmd not in ("sites", "config", "session", "tui") and not args.json:
         console.print(BANNER, style="bold cyan", highlight=False)
     try:
         args.func(args)

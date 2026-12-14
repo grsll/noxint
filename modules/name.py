@@ -1,11 +1,12 @@
 import base64
+import hashlib
 import html
 import os
 import re
 from urllib.parse import parse_qs, quote_plus, unquote, urlparse
 
 from ..core.search import bing as bing_search
-from ..core.search import unwrap_bing
+from ..core.search import ddg_lite, search as web_search, unwrap_bing
 from ..core.util import now_iso
 
 BING = "https://www.bing.com/search?q={q}&count=30"
@@ -99,10 +100,49 @@ def dorks(name, extra=None):
         ("Kaskus", f"https://www.google.com/search?q=site%3Akaskus.co.id+{q}"),
         ("SINTA (ID)", "https://www.google.com/search?q=" + q + "+site%3Asinta.kemdikbud.go.id"),
         ("PDDikti (ID)", "https://www.google.com/search?q=" + q + "+site%3Apddikti.kemdikbud.go.id"),
+        ("LPSE (ID)", "https://www.google.com/search?q=" + q + "+site%3Alpse.lkpp.go.id+OR+inurl%3Alpse"),
+        ("Putusan MA (ID)", "https://www.google.com/search?q=" + q + "+site%3Aputusan3.mahkamahagung.go.id"),
+        ("BPOM (ID)", "https://www.google.com/search?q=" + q + "+site%3Acekbpom.pom.go.id"),
+        ("AHU / OSS (ID)", "https://www.google.com/search?q=" + q + "+site%3Aahu.go.id+OR+site%3Aoss.go.id"),
     ]
     if extra:
         base.append((extra, f"https://www.google.com/search?q={q}+{quote_plus(extra)}"))
     return [{"name": n, "url": u} for n, u in base]
+
+
+def generate_email_permutations(name, domain):
+    """Generate common corporate/academic email permutations for a full name + domain."""
+    dom = (domain or "").strip().lower().lstrip("@")
+    parts = [re.sub(r"[^a-z0-9]", "", p.lower()) for p in re.split(r"\s+", name.strip()) if p]
+    parts = [p for p in parts if p]
+    if not parts or not dom:
+        return []
+    first = parts[0]
+    last = parts[-1] if len(parts) > 1 else ""
+    cands = [f"{first}@{dom}"]
+    if last:
+        cands.extend([
+            f"{first}.{last}@{dom}",
+            f"{first}{last}@{dom}",
+            f"{first[0]}{last}@{dom}",
+            f"{first[0]}.{last}@{dom}",
+            f"{first}_{last}@{dom}",
+            f"{first}{last[0]}@{dom}",
+            f"{last}.{first}@{dom}",
+            f"{last}@{dom}",
+        ])
+    return list(dict.fromkeys(cands))
+
+
+def check_email_permutations(engine, name, domain):
+    cands = generate_email_permutations(name, domain)
+    out = []
+    for addr in cands:
+        h = hashlib.md5(addr.lower().encode()).hexdigest()
+        r = engine.get(f"https://www.gravatar.com/avatar/{h}?d=404")
+        grav = bool(r is not None and r.status_code == 200)
+        out.append({"email": addr, "gravatar": grav})
+    return out
 
 
 def variants(name):
@@ -118,12 +158,20 @@ def variants(name):
     return sorted(out)
 
 
-def run(engine, name, extra_dork=None, include_links=True, use_providers=True):
+def run(engine, name, extra_dork=None, include_links=True, use_providers=True, domain=None):
     result = {"kind": "name", "target": name, "timestamp": now_iso(),
               "info": {"name": name, "variants": variants(name)},
               "sections": {}, "links": dorks(name, extra_dork) if include_links else []}
+    if domain:
+        result["info"]["domain"] = domain
+        result["sections"]["email_permutations"] = (
+            check_email_permutations(engine, name, domain)
+            if use_providers else
+            [{"email": e, "gravatar": None} for e in generate_email_permutations(name, domain)]
+        )
     if use_providers:
-        result["sections"]["bing"] = bing(engine, f'"{name}"')
+        result["sections"]["web"] = ddg_lite(engine, f'"{name}"')
+        result["sections"]["bing"] = bing_search(engine, f'"{name}"')
         result["sections"]["google"] = serpapi(engine, f'"{name}"')
         result["sections"]["sinta"] = sinta_authors(engine, name)
     return result

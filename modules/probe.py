@@ -61,7 +61,10 @@ async def _arun(entries, email, limit=MAX_WORKERS):
     out = []
     sem = asyncio.Semaphore(limit)
     async with httpx.AsyncClient(timeout=TIMEOUT, follow_redirects=True,
-                                 headers={"User-Agent": "Mozilla/5.0"}) as client:
+                                 headers={
+                                     "User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36",
+                                     "Accept-Language": "en-US,en;q=0.9",
+                                 }) as client:
         async def one(entry):
             async with sem:
                 try:

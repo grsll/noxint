@@ -55,9 +55,26 @@ def gravatar(engine, email):
     r = engine.get(f"https://www.gravatar.com/avatar/{h}?d=404&s=200")
     if r is None:
         return {"exists": None, "note": "request failed"}
-    return {"exists": r.status_code == 200, "hash": h,
-            "url": f"https://www.gravatar.com/avatar/{h}?s=400",
-            "profile": f"https://gravatar.com/{h}"}
+    out = {"exists": r.status_code == 200, "hash": h,
+           "url": f"https://www.gravatar.com/avatar/{h}?s=400",
+           "profile": f"https://gravatar.com/{h}"}
+    if out["exists"]:
+        prof = engine.get(f"https://en.gravatar.com/{h}.json")
+        if prof is not None and prof.status_code == 200:
+            try:
+                entry = (prof.json().get("entry") or [{}])[0]
+                if entry.get("displayName"):
+                    out["display_name"] = entry["displayName"]
+                if entry.get("currentLocation"):
+                    out["location"] = entry["currentLocation"]
+                if entry.get("aboutMe"):
+                    out["bio"] = entry["aboutMe"]
+                accs = [a.get("url") for a in (entry.get("accounts") or []) if a.get("url")]
+                if accs:
+                    out["accounts"] = accs
+            except (ValueError, IndexError, TypeError):
+                pass
+    return out
 
 
 def emailrep(engine, email):

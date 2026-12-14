@@ -4,6 +4,7 @@ import os
 import re
 import shutil
 import subprocess
+import time
 from urllib.parse import quote_plus
 
 from ..core.util import now_iso
@@ -64,32 +65,62 @@ def _gps_decimal(gps):
     return round(lat, 6), round(lon, 6)
 
 
+def _val_str(v):
+    if isinstance(v, bytes):
+        try:
+            v = v.decode("utf-16") if b"\x00" in v[:4] else v.decode("utf-8", "replace")
+        except Exception:
+            v = v[:64].hex()
+    s = str(v).strip()
+    if not s or s.startswith("b'") or len(s) > 120:
+        return ""
+    return s
+
+
+def _xmp_fields(data):
+    m = re.search(rb"<x:xmpmeta.*?</x:xmpmeta>", data, re.S)
+    if not m:
+        return {}
+    blob = m.group(0).decode("utf-8", "replace")
+    out = {}
+    for pat, key in (
+        (rb"<xmp:CreateDate>([^<]+)", "XMP_CreateDate"),
+        (rb"<xmp:CreatorTool>([^<]+)", "XMP_CreatorTool"),
+        (rb"<tiff:DateTimeOriginal>([^<]+)", "XMP_DateTimeOriginal"),
+        (rb"exif:DateTimeOriginal=[\"']([^\"']+)", "XMP_DateTimeOriginal"),
+        (rb"<dc:creator>\s*<rdf:Alt>(.*?)</rdf:Alt>", "XMP_Creator"),
+    ):
+        mm = re.search(pat, blob, re.S)
+        if mm:
+            out[key] = re.sub(r"<[^>]+>", "", mm.group(1)).strip()[:80]
+    return out
+
+
 def _via_pillow(data):
     from PIL import Image
     from PIL.ExifTags import Base as ExifBase
 
     img = Image.open(io.BytesIO(data))
     exif = img.getexif()
+    from PIL.ExifTags import TAGS
     out = {"Format": img.format, "Size": f"{img.width}x{img.height}"}
-    for name in ("Make", "Model", "Software", "Artist", "Copyright", "DateTime",
-                 "ImageDescription", "LensModel", "HostComputer", "BodySerialNumber",
-                 "OwnerName"):
-        tag = getattr(ExifBase, name, None)
-        if tag is None:
-            continue
-        val = exif.get(tag)
-        if val:
-            out[name] = str(val).strip()
+    if img.info.get("icc_profile"):
+        out["ICCProfile"] = f"{len(img.info['icc_profile'])} bytes"
+    for tag_id, val in exif.items():
+        name = TAGS.get(tag_id, hex(tag_id))
+        sval = _val_str(val)
+        if sval:
+            out[name] = sval
     try:
-        sub = exif.get_ifd(0x8769)  # Exif IFD
-        dto = sub.get(36867) or sub.get(36868)  # DateTimeOriginal / CreateDate
-        if dto:
-            out["DateTimeOriginal"] = str(dto).strip()
-        lens = sub.get(42036)
-        if lens:
-            out["LensModel"] = str(lens).strip()
+        sub = exif.get_ifd(0x8769)  # Exif IFD (DateTimeOriginal, LensModel, ...)
+        for tag_id, val in sub.items():
+            name = TAGS.get(tag_id, hex(tag_id))
+            sval = _val_str(val)
+            if sval and name not in out:
+                out[name] = sval
     except Exception:
         pass
+    out.update(_xmp_fields(data))
     gps = {}
     try:
         ifd = exif.get_ifd(0x8825)  # GPS IFD
@@ -109,6 +140,48 @@ def extract(data):
     """EXIF dict from raw bytes (Pillow first, exiftool only for files)."""
     try:
         return _via_pillow(data)
+    except Exception:
+        return {}
+
+
+def filename_hint(path):
+    """IMG-20260406-WA0083.jpg -> WhatsApp, 2026-04-06, no 83."""
+    base = os.path.basename(path)
+    out = {}
+    m = re.match(r"IMG-(\d{4})(\d{2})(\d{2})-WA(\d+)", base, re.I)
+    if m:
+        out["platform"] = "WhatsApp"
+        out["filename_date"] = f"{m.group(1)}-{m.group(2)}-{m.group(3)}"
+        out["filename_index"] = int(m.group(4))
+        return out
+    m = re.match(r"IMG[-_](\d{8})[-_](\d{6})", base)
+    if m:
+        out["filename_date"] = f"{m.group(1)[:4]}-{m.group(1)[4:6]}-{m.group(1)[6:]}"
+    for pat, name in ((r"[-_]TG(\d+)", "Telegram"), (r"SNAP", "Snapchat"),
+                      (r"[-_]FB(\d+)", "Facebook"), (r"Screenshot", "screenshot")):
+        if re.search(pat, base, re.I):
+            out["platform"] = name
+            break
+    return out
+
+
+def image_hashes(data):
+    """dhash + ahash (hex) untuk pencarian duplikat."""
+    try:
+        from PIL import Image
+        img = Image.open(io.BytesIO(data))
+        g = img.convert("L")
+        bits = []
+        small = list(g.resize((9, 8)).getdata())
+        for r in range(8):
+            for c in range(8):
+                bits.append("1" if small[r * 9 + c] < small[r * 9 + c + 1] else "0")
+        dhash = format(int("".join(bits), 2), "016x")
+        a = list(g.resize((8, 8)).getdata())
+        avg = sum(a) / len(a)
+        abits = "".join("1" if v >= avg else "0" for v in a)
+        ahash = format(int(abits, 2), "016x")
+        return {"dhash": dhash, "ahash": ahash}
     except Exception:
         return {}
 
@@ -140,28 +213,68 @@ def reverse_geocode(lat, lon, engine=None):
     }
 
 
-def upload(data, filename="image.jpg"):
-    """Upload to a free host so URL-based reverse engines can see it."""
+def _post(url, files, data=None, headers=None, timeout=45, tries=2):
     import requests
-    h = {"User-Agent": "Mozilla/5.0"}
-    try:
-        r = requests.post("https://catbox.moe/user/api.php",
-                          data={"reqtype": "fileupload"},
-                          files={"fileToUpload": (filename, data, "image/jpeg")},
-                          headers=h, timeout=40)
-        if r.status_code == 200 and r.text.startswith("http"):
-            return r.text.strip()
-    except Exception:
-        pass
-    try:
-        r = requests.post("https://tmpfiles.org/api/v1/upload",
-                          files={"file": (filename, data, "image/jpeg")},
-                          headers=h, timeout=40)
-        if r.status_code == 200 and r.text.startswith("http"):
-            return r.text.strip()
-    except Exception:
-        pass
+    h = {"User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) "
+                       "AppleWebKit/537.36 Chrome/126 Safari/537.36"}
+    if headers:
+        h.update(headers)
+    last = None
+    for _ in range(tries):
+        try:
+            r = requests.post(url, data=data or {}, files=files, headers=h, timeout=timeout)
+            if r.status_code == 200:
+                return r
+            last = f"http {r.status_code}"
+        except requests.RequestException as exc:
+            last = str(exc)[:60]
+    return last
+
+
+def upload(data, filename="image.jpg"):
+    """Upload host-hopping: tmpfiles → catbox → litterbox. Return direct image URL."""
+    # 1) tmpfiles: response JSON -> halaman -> link /dl/ (langsung image/jpeg)
+    out = _post("https://tmpfiles.org/api/v1/upload",
+                {"file": (filename, data, "image/jpeg")}, timeout=40, tries=3)
+    if not isinstance(out, str) and out is not None:
+        try:
+            j = out.json()
+            page = (j.get("data") or {}).get("url", "")
+            if page.startswith("http"):
+                import requests
+                r = requests.get(page, timeout=30,
+                                 headers={"User-Agent": "Mozilla/5.0"})
+                m = re.search(r"https://tmpfiles\.org/dl/[^\s\"'<>]+", r.text)
+                if m:
+                    return m.group(0)
+        except Exception:
+            pass
+    # 2) catbox
+    out = _post("https://catbox.moe/user/api.php",
+                {"fileToUpload": (filename, data, "image/jpeg")},
+                data={"reqtype": "fileupload"}, timeout=45, tries=3)
+    if isinstance(out, str) and out.startswith("http"):
+        return out
+    # 3) litterbox (catbox temporary)
+    out = _post("https://litterbox.catbox.moe/resources/internals/api.php",
+                {"fileToUpload": (filename, data, "image/jpeg")},
+                data={"reqtype": "fileupload", "time": "1h"},
+                timeout=45, tries=2)
+    if isinstance(out, str) and out.startswith("http"):
+        return out
     return ""
+
+
+def manual_links():
+    """Halaman upload manual (dibuka di browser kalau upload otomatis gagal)."""
+    return [
+        {"name": "TinEye (upload)", "url": "https://tineye.com/"},
+        {"name": "Google Lens (upload)", "url": "https://lens.google.com/"},
+        {"name": "Yandex Images (upload)", "url": "https://yandex.com/images/"},
+        {"name": "Bing Visual (upload)", "url": "https://www.bing.com/visualsearch"},
+        {"name": "Baidu (upload)", "url": "https://graph.baidu.com/"},
+        {"name": "SauceNAO (upload)", "url": "https://saucenao.com/"},
+    ]
 
 
 def links_for(url):
@@ -227,6 +340,19 @@ def run(engine, target, do_upload=True, use_serpapi=True):
         result["info"]["source"] = path
         result["info"]["bytes"] = len(data)
         image_url = ""
+        try:
+            result["info"]["mtime"] = time.strftime(
+                "%Y-%m-%d %H:%M:%S", time.localtime(os.path.getmtime(path)))
+        except OSError:
+            pass
+
+    import hashlib
+    result["info"]["sha256"] = hashlib.sha256(data).hexdigest()[:16]
+    result["info"].update(image_hashes(data))
+    if not re.match(r"^https?://", target, re.I):
+        hint = filename_hint(target)
+        if hint:
+            result["info"].update(hint)
 
     exif = {}
     if EXIFTOOL:
@@ -238,6 +364,8 @@ def run(engine, target, do_upload=True, use_serpapi=True):
         exif = extract(data)
     exif.pop("_gps_raw", None)
     result["sections"]["exif"] = exif
+    if not any(k for k in exif if k not in ("Format", "Size", "ICCProfile")):
+        result["info"]["exif"] = "kosong (WhatsApp/Telegram biasanya buang semua metadata)"
 
     lat, lon = exif.get("GPSLatitude"), exif.get("GPSLongitude")
     if isinstance(lat, float) and isinstance(lon, float):
@@ -259,7 +387,9 @@ def run(engine, target, do_upload=True, use_serpapi=True):
         if use_serpapi:
             result["sections"]["reverse_results"] = serpapi_reverse(engine, image_url)
     else:
-        result["info"]["note"] = "upload gagal — pakai URL gambar atau upload manual lalu jalankan ulang"
+        result["info"]["note"] = ("upload otomatis gagal — buka link reverse di bawah "
+                                  "di browser lalu upload file-nya (atau pakai URL)")
+        result["links"] += manual_links()
     return result
 
 
